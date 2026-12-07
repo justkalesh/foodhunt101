@@ -26,6 +26,11 @@ vi.mock('../services/supabase', () => ({
                     select: () => ({ eq: () => ({ single: mockSingle }) }),
                 };
             }
+            if (table === 'split_participants') {
+                // isUserParticipant: select().eq().eq().eq().maybeSingle() -> not yet joined
+                const chain: any = { eq: () => chain, maybeSingle: () => ({ data: null }) };
+                return { select: () => chain };
+            }
             // Catch-all for other tables (conversations, messages, etc used in requestJoin)
             return {
                 select: () => ({ eq: () => ({ single: () => ({ data: {} }), maybeSingle: () => ({ data: {} }) }) }),
