@@ -16,6 +16,11 @@ const Navbar: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = React.useState(false);
   const [showLoginModal, setShowLoginModal] = React.useState(false);
 
+  // Close the mobile menu whenever the route changes
+  React.useEffect(() => {
+    setIsMobileMenuOpen(false);
+  }, [location.pathname]);
+
   const isActive = (path: string) => location.pathname === path ? 'text-primary-600 dark:text-primary-500 font-bold' : 'text-gray-600 dark:text-gray-300 hover:text-primary-500';
 
   const toggleTheme = () => {
@@ -105,11 +110,17 @@ const Navbar: React.FC = () => {
 
           {/* Mobile menu button */}
           <div className="flex items-center md:hidden gap-2">
-            <button onClick={toggleTheme} className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300">
+            <button
+              onClick={toggleTheme}
+              className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300"
+              aria-label={`Current theme: ${theme.charAt(0).toUpperCase() + theme.slice(1)}`}
+            >
               {getThemeIcon()}
             </button>
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              aria-label={isMobileMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={isMobileMenuOpen}
               className="inline-flex items-center justify-center p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
             >
               <Menu size={24} />
@@ -147,7 +158,7 @@ const Navbar: React.FC = () => {
             {user && (
               <>
                 <Link to="/profile" className="block px-3 py-2 text-base font-medium text-gray-700 dark:text-gray-200">Profile</Link>
-                <button onClick={logout} className="block w-full text-left px-3 py-2 text-red-500">Log Out</button>
+                <button onClick={() => { setIsMobileMenuOpen(false); logout(); }} className="block w-full text-left px-3 py-2 text-red-500">Log Out</button>
               </>
             )}
           </div>

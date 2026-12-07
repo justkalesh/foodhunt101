@@ -11,7 +11,7 @@ import ImageUpload from '../components/ui/ImageUpload';
 import { TRAFFIC_CONFIG } from '../utils/vendorStatus';
 
 const AdminVendors: React.FC = () => {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,12 +61,17 @@ const AdminVendors: React.FC = () => {
   const [statusVendor, setStatusVendor] = useState<Vendor | null>(null);
 
   useEffect(() => {
-    if (user && user.role !== UserRole.ADMIN) {
+    if (authLoading) return;
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    if (user.role !== UserRole.ADMIN) {
       navigate('/');
       return;
     }
     fetchVendors();
-  }, [user, navigate]);
+  }, [user, authLoading, navigate]);
 
   const fetchVendors = async () => {
     setLoading(true);

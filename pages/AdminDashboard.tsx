@@ -23,7 +23,7 @@ import AdminVendors from "./AdminVendors"; // You might need to adjust imports
 import AdminUsers from "./AdminUsers";
 
 const AdminDashboard: React.FC = () => {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
 
   // TanStack Query: cached admin stats
@@ -42,10 +42,13 @@ const AdminDashboard: React.FC = () => {
   const [syncResult, setSyncResult] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!user || user.role !== UserRole.ADMIN) {
+    if (authLoading) return;
+    if (!user) {
       navigate("/login");
+    } else if (user.role !== UserRole.ADMIN) {
+      navigate("/");
     }
-  }, [user, navigate]);
+  }, [user, authLoading, navigate]);
 
   const loading = statsLoading || !user || user.role !== UserRole.ADMIN;
 

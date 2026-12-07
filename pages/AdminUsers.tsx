@@ -9,7 +9,7 @@ import { PageLoading } from '../components/ui/LoadingSpinner';
 import ImageUpload from '../components/ui/ImageUpload';
 
 const AdminUsers: React.FC = () => {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,12 +37,17 @@ const AdminUsers: React.FC = () => {
   const [sortBy, setSortBy] = useState<SortOption>('newest');
 
   useEffect(() => {
-    if (user && user.role !== UserRole.ADMIN) {
+    if (authLoading) return;
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    if (user.role !== UserRole.ADMIN) {
       navigate('/');
       return;
     }
     fetchUsers();
-  }, [user, navigate]);
+  }, [user, authLoading, navigate]);
 
   const fetchUsers = async () => {
     setLoading(true);

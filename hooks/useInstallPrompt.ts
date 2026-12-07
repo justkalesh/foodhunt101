@@ -3,11 +3,13 @@ import { useState, useEffect, useCallback } from 'react';
 // Module-level variable shared across all hook instances
 let deferredPrompt: any = null;
 
-const DISMISS_KEY = 'fh_install_dismissed';
+const DISMISS_KEY = 'fh_install_dismissed_at';
+const DISMISS_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 function isDismissed(): boolean {
   try {
-    return sessionStorage.getItem(DISMISS_KEY) === 'true';
+    const dismissedAt = Number(localStorage.getItem(DISMISS_KEY));
+    return !!dismissedAt && Date.now() - dismissedAt < DISMISS_DURATION_MS;
   } catch {
     return false;
   }
@@ -15,7 +17,7 @@ function isDismissed(): boolean {
 
 function setDismissed(): void {
   try {
-    sessionStorage.setItem(DISMISS_KEY, 'true');
+    localStorage.setItem(DISMISS_KEY, String(Date.now()));
   } catch {
     // Storage full or blocked — ignore
   }
@@ -97,7 +99,8 @@ export function useInstallPrompt() {
   // Show the popup if:
   // - Not already installed as PWA
   // - Not dismissed within the last 7 days
-  const shouldShowPopup = !isInstalled && !dismissed;
+  // - The browser can actually install it (or it's iOS, where we show manual steps)
+  const shouldShowPopup = !isInstalled && !dismissed && (isInstallable || isIOS);
 
   return {
     isInstallable,

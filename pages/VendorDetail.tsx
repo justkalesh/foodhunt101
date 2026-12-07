@@ -284,7 +284,9 @@ const VendorDetail: React.FC = () => {
 
     // SEO: Dynamic page meta for this vendor (must be before early returns)
     usePageMeta({
-        title: vendor ? `${vendor.name} — Food-Hunt` : 'Loading Vendor... — Food-Hunt',
+        title: vendor
+            ? `${vendor.name} — Food-Hunt`
+            : loading ? 'Loading Vendor... — Food-Hunt' : 'Vendor Not Found — Food-Hunt',
         description: vendor
             ? (vendor.description || `Discover ${vendor.name} at ${vendor.location}. ${vendor.cuisine} cuisine starting from ₹${vendor.lowest_item_price}. Read reviews and view the menu on Food-Hunt.`)
             : 'Loading vendor details on Food-Hunt.',
