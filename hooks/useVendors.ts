@@ -7,12 +7,21 @@ import { Vendor, Review, MenuItem } from '../types';
  * Fetches all active vendors. Shared across VendorList, MealSplits, Chatbot, MegaFooter.
  * staleTime: 5 min (default) — vendors rarely change.
  */
+const SAVED = 'fh_vendors';
+const saved = (): Vendor[] | undefined => { try { return JSON.parse(localStorage.getItem(SAVED) || '') || undefined; } catch { return undefined; } };
+
 export const useVendors = () => {
   return useQuery({
+    // Show the stalls from the last visit at once. Age 0 means they are refreshed straight away.
+    initialData: saved,
+    initialDataUpdatedAt: 0,
     queryKey: ['vendors'],
     queryFn: async () => {
       const res = await api.vendors.getAll();
-      if (res.success && res.data) return res.data;
+      if (res.success && res.data) {
+        try { localStorage.setItem(SAVED, JSON.stringify(res.data)); } catch { /* storage full or blocked */ }
+        return res.data;
+      }
       throw new Error(res.message);
     },
   });

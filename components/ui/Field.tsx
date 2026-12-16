@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import Picker, { Option } from './Picker';
 
 type Common = { label: React.ReactNode; hint?: string };
 
@@ -24,17 +25,12 @@ export const Area: React.FC<Common & React.TextareaHTMLAttributes<HTMLTextAreaEl
   );
 };
 
-export const Choice: React.FC<Common & { options: (string | number | [string, string])[] } & React.SelectHTMLAttributes<HTMLSelectElement>> = ({ label, hint, id, options, ...input }) => {
+export const Choice: React.FC<Common & { options: readonly Option[]; value?: string | number } & Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'value'>> = ({ label, hint, id, ...input }) => {
   const auto = useId();
   return (
     <div className="field">
       <label htmlFor={id || auto}>{label}</label>
-      <select id={id || auto} {...input}>
-        {options.map(o => {
-          const [value, text] = Array.isArray(o) ? o : [String(o), String(o)];
-          return <option key={value} value={value}>{text}</option>;
-        })}
-      </select>
+      <Picker id={id || auto} title={label} {...input} />
       {hint && <p className="soft">{hint}</p>}
     </div>
   );

@@ -746,9 +746,9 @@ export const api = {
         // 4. Send Automated Message to Creator
         const splitTimeDate = new Date(split.split_time || new Date());
         const formattedTime = splitTimeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const formattedDate = splitTimeDate.toLocaleDateString();
+        const formattedDate = splitTimeDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }); // 4/12 reads as April or December
 
-        const content = `Hii, I'd like to join your split of ${split.dish_name} from ${split.vendor_name} at ${formattedDate} ${formattedTime}.`;
+        const content = `Hii, I'd like to join your split of ${split.dish_name} from ${split.vendor_name} on ${formattedDate} at ${formattedTime}.`;
         const chatId = [userId, split.creator_id].sort().join('_');
 
         const { data: existingChat } = await supabase.from('conversations').select('id').eq('id', chatId).maybeSingle();

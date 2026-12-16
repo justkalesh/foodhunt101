@@ -10,6 +10,7 @@ import ImageUpload from '../components/ui/ImageUpload';
 import Modal from '../components/ui/Modal';
 import ConfirmationModal from '../components/ui/ConfirmationModal';
 import { Area, Choice, Field } from '../components/ui/Field';
+import Picker from '../components/ui/Picker';
 import { getEffectiveTrafficConfig } from '../utils/vendorStatus';
 import { place, rs } from '../utils/format';
 import { notify } from '../utils/notify';
@@ -448,10 +449,7 @@ const AdminVendors: React.FC = () => {
                   <td className="hide">{place(vendor.location)}</td>
                   <td className="r num hide">{rs(vendor.avg_price_per_meal)}</td>
                   <td className="hide">
-                    <select aria-label={`Traffic at ${vendor.name}`} value={live.isLive ? live.key : ''} onChange={e => setTraffic(vendor, e.target.value)}>
-                      <option value="">Usual ({usual})</option>
-                      {CROWD.map(([k, word]) => <option key={k} value={k}>{word}</option>)}
-                    </select>
+                    <Picker aria-label={`Traffic at ${vendor.name}`} title={`Traffic at ${vendor.name}`} value={live.isLive ? live.key : ''} options={[['', `Usual (${usual})`], ...CROWD]} onChange={e => setTraffic(vendor, e.target.value)} />
                   </td>
                   <td><input type="checkbox" aria-label={`${vendor.name} is taking orders`} checked={vendor.is_accepting_orders !== false}
                     onChange={e => quickSave(vendor, { is_accepting_orders: e.target.checked }, `${vendor.name} is ${e.target.checked ? 'taking orders' : 'closed for orders'}.`)} /></td>

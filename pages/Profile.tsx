@@ -168,11 +168,12 @@ const Profile: React.FC = () => {
                   <h1 className="big">{displayUser.name}{displayUser.is_verified && <> <VerifiedBadge size={34} /></>}</h1>
                   <p className="where">
                      Semester {displayUser.semester}. {displayUser.uid && <>{isOwnProfile ? 'Friends can find you with ID' : 'ID'} <b className="num">{displayUser.uid}</b>. </>}
-                     {(isOwnProfile || user?.role === UserRole.ADMIN) && displayUser.email}
+                     {(isOwnProfile || user?.role === UserRole.ADMIN) && <span className="mail">{displayUser.email}</span>}
                   </p>
                   <div className="chips acts">
                      {isOwnProfile ? (
                         <>
+                           {user?.role === UserRole.ADMIN && <Link to="/admin">Admin</Link>}
                            <button onClick={() => setIsEditing(true)}>Edit profile</button>
                            {displayUser.uid && <button onClick={copyId}>Copy ID</button>}
                         </>

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { useVendors } from '../hooks/useVendors';
 import { StallCard, hasOwnPhoto } from '../components/Stall';
+import { StallSkeletons } from '../components/ui/LoadingSpinner';
 import { rs } from '../utils/format';
 
 const EXAMPLE_BILL = 240;
@@ -49,6 +50,7 @@ const Home: React.FC = () => {
 
       <section className="picks pad" aria-label="Stalls in your budget">
         <div className="stalls">
+          {isLoading && <StallSkeletons n={4} />}
           {picks.map(v => <StallCard key={v.id} vendor={v} eager />)}
         </div>
         {isError

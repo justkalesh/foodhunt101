@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { CirclePercent, MessageSquare, Moon, Store, Sun, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -9,6 +9,25 @@ import { UserRole } from '../types';
 const isHere = (pathname: string, to: string) => pathname === to || pathname.startsWith(to + '/');
 const here = (pathname: string, to: string) => isHere(pathname, to) ? 'page' as const : undefined;
 const Dot: React.FC<{ n: number }> = ({ n }) => n > 0 ? <em className="dot">{n > 99 ? '99+' : n}<span className="vh"> unread</span></em> : null;
+
+/** Moves the underline under the current page's name instead of switching it on and off */
+const useSlide = (deps: unknown[]) => {
+  const box = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const link = box.current?.querySelector<HTMLElement>('a[aria-current]');
+      if (!bar.current) return;
+      bar.current.style.opacity = link ? '1' : '0';
+      if (link) { bar.current.style.width = `${link.offsetWidth}px`; bar.current.style.transform = `translateX(${link.offsetLeft}px)`; }
+    };
+    place();
+    window.addEventListener('resize', place);
+    document.fonts?.ready.then(place);
+    return () => window.removeEventListener('resize', place);
+  }, deps);
+  return { box, bar };
+};
 
 const Navbar: React.FC = () => {
   const { user } = useAuth();
@@ -21,11 +40,14 @@ const Navbar: React.FC = () => {
   if (user) links.push(['/profile', 'Profile']);
   if (user?.role === UserRole.ADMIN) links.push(['/admin', 'Admin']);
 
+  const { box, bar } = useSlide([pathname, unread, user?.id]);
+
   return (
-    <header className="zone">
+    <header className="zone bar">
       <nav className="top pad" aria-label="Site">
         <Link className="brand" to="/">Food-Hunt</Link>
-        <div className="links">
+        <div className="links" ref={box}>
+          <i className="slide" ref={bar} aria-hidden="true" />
           {links.map(([to, name]) => (
             <Link key={to} to={to} aria-current={here(pathname, to)}>{name}{to === '/inbox' && <Dot n={unread} />}</Link>
           ))}
@@ -43,8 +65,10 @@ const Navbar: React.FC = () => {
 export const TabBar: React.FC = () => {
   const { pathname } = useLocation();
   const unread = useUnread();
+  const at = ['/vendors', '/splits', '/inbox', '/profile'].findIndex(to => isHere(pathname, to) || (to === '/profile' && (isHere(pathname, '/admin') || pathname === '/login')));
   return (
     <nav className="tabs" aria-label="Main">
+      <i className="slide" aria-hidden="true" style={{ transform: `translateX(${Math.max(at, 0) * 100}%)`, opacity: at < 0 ? 0 : 1 }} />
       <Link to="/vendors" aria-current={here(pathname, '/vendors')}><Store aria-hidden="true" /><span>Vendors</span></Link>
       <Link to="/splits" aria-current={here(pathname, '/splits')}><CirclePercent aria-hidden="true" /><span>Splits</span></Link>
       <Link to="/inbox" aria-current={here(pathname, '/inbox')}><MessageSquare aria-hidden="true" /><span>Inbox<Dot n={unread} /></span></Link>

@@ -570,7 +570,7 @@ const Inbox: React.FC = () => {
     };
 
     // --- Render ---
-    if (loading) return <PageLoading message="Opening your inbox…" />;
+    if (loading) return <PageLoading title="Inbox" message="Opening your inbox…" />;
 
     const activeConversation = conversations.find(c => c.id === activeChatId);
     let displayInfo = activeConversation ? getConversationInfo(activeConversation) : null;
@@ -682,7 +682,7 @@ const Inbox: React.FC = () => {
                                         {newDay && <p className="day">{new Date(msg.created_at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>}
                                         {pending && !expired ? (
                                             <div className="ask">
-                                                <p>{renderMessageContent(msg.content)}</p>
+                                                <p>{renderMessageContent(msg.content.trim())}</p>
                                                 <div className="chips">
                                                     <button onClick={() => answerRequest(msg, 'accepted')}>Accept</button>
                                                     <button onClick={() => answerRequest(msg, 'rejected')}>Decline</button>
@@ -690,7 +690,7 @@ const Inbox: React.FC = () => {
                                             </div>
                                         ) : (
                                             <div className={`msg ${isMe ? 'me' : ''}`}>
-                                                <span style={{ whiteSpace: 'pre-wrap' }}>{renderMessageContent(msg.content)}</span>
+                                                <span style={{ whiteSpace: 'pre-wrap' }}>{renderMessageContent(msg.content.trim())}</span>
                                                 <time dateTime={msg.created_at}>{clock(msg.created_at)}{pending && expired ? '. This split has passed.' : ''}</time>
                                             </div>
                                         )}

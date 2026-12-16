@@ -40,6 +40,7 @@ const VendorList: React.FC = () => {
   const [origins, setOrigins] = useState<string[]>([]);
   const [gemsOnly, setGemsOnly] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
 
   // Realtime updates are merged into this copy
   useEffect(() => {
@@ -75,7 +76,7 @@ const VendorList: React.FC = () => {
   }, [vendors, campusLocations, userCoords?.latitude, userCoords?.longitude]);
   const km = (v: Vendor) => distances.get(v.id) ?? Infinity;
 
-  if (isLoading) return <PageLoading message="Checking every stall on campus…" />;
+  if (isLoading) return <PageLoading title="Find a stall" kind="stalls" message="Checking every stall on campus…" />;
 
   const count = (key: (v: Vendor) => string) => {
     const seen = new Map<string, number>();
@@ -115,18 +116,20 @@ const VendorList: React.FC = () => {
     <>
       <Band>
         <h1 className="big">Find a stall</h1>
+        <div className={`finder ${unfolded ? 'unfolded' : ''}`}>
         <div className="filters">
           <div className="field">
             <label htmlFor="q">Name, dish or cuisine</label>
             <input id="q" type="search" autoComplete="off" placeholder="Try rolls, juice or chai" value={search} onChange={e => setSearch(e.target.value)} />
           </div>
-          <div className="field">
+          <button className="btn line foldbtn" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>Filters{filtersOn + Number(max !== high) ? ` (${filtersOn + Number(max !== high)})` : ''}</button>
+          <div className="field fold">
             <label htmlFor="max">Average meal up to <b className="num">{max === high ? 'any price' : rs(max)}</b></label>
             <input id="max" type="range" min={low} max={high} step={5} value={max} aria-valuetext={max === high ? 'any price' : rs(max)} onChange={e => setMaxMeal(Number(e.target.value))} />
           </div>
-          <Choice label="Sort by" value={sortBy} options={SORTS} onChange={e => setSortBy(e.target.value as SortBy)} />
+          <div className="fold"><Choice label="Sort by" value={sortBy} options={SORTS} onChange={e => setSortBy(e.target.value as SortBy)} /></div>
         </div>
-        <div className="under">
+        <div className="under fold">
           <details open={moreOpen} onToggle={e => setMoreOpen(e.currentTarget.open)}>
             <summary>Place, origin and hidden gems{filtersOn ? ` (${filtersOn} on)` : ''}</summary>
             <div className="extra">
@@ -142,6 +145,7 @@ const VendorList: React.FC = () => {
             </div>
           </details>
           <LocationSelector onPick={() => setSortBy('distance')} />
+        </div>
         </div>
       </Band>
 

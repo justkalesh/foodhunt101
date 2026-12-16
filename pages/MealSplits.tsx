@@ -179,6 +179,7 @@ const MealSplits: React.FC = () => {
   const [sortBy, setSortBy] = useState<'time' | 'price' | 'slots'>('time');
   const [verifiedCreators, setVerifiedCreators] = useState<Set<string>>(new Set());
   const [nearMe, setNearMe] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
 
   // Location context for Near Me filter
   const { userCoords, campusLocations } = useLocationCtx();
@@ -454,7 +455,7 @@ const MealSplits: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  if (loading) return <PageLoading message="Seeing who’s hungry…" />;
+  if (loading) return <PageLoading title="Who’s hungry?" message="Seeing who’s hungry…" />;
 
   const clearFilters = () => {
     setFilterVendor('');
@@ -468,17 +469,20 @@ const MealSplits: React.FC = () => {
     <>
       <Band>
         <div className="row"><h1 className="big">Who’s hungry?</h1><button className="btn" onClick={start}>Start a split</button></div>
+        <div className={`finder ${unfolded ? 'unfolded' : ''}`}>
         <div className="filters">
           <div className="field">
             <label htmlFor="sq">Dish, stall or code</label>
             <input id="sq" type="search" autoComplete="off" placeholder="Try momos" value={filterVendor} onChange={e => setFilterVendor(e.target.value)} />
           </div>
-          <Field label="Day" type="date" min={today()} value={filterDate} onChange={e => setFilterDate(e.target.value)} />
-          <Choice label="Sort by" value={sortBy} options={[['time', 'Soonest first'], ['price', 'Cheapest share'], ['slots', 'Most spots open']]} onChange={e => setSortBy(e.target.value as 'time' | 'price' | 'slots')} />
+          <button className="btn line foldbtn" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>Filters{Number(!!filterDate) + Number(nearMe) ? ` (${Number(!!filterDate) + Number(nearMe)})` : ''}</button>
+          <div className="fold"><Field label="Day" type="date" min={today()} value={filterDate} onChange={e => setFilterDate(e.target.value)} /></div>
+          <div className="fold"><Choice label="Sort by" value={sortBy} options={[['time', 'Soonest first'], ['price', 'Cheapest share'], ['slots', 'Most spots open']]} onChange={e => setSortBy(e.target.value as 'time' | 'price' | 'slots')} /></div>
         </div>
-        <div className="under">
+        <div className="under fold">
           <label className="check"><input type="checkbox" checked={nearMe} onChange={e => setNearMe(e.target.checked)} /> Within 1 km of me</label>
           <LocationSelector onPick={() => setNearMe(true)} />
+        </div>
         </div>
       </Band>
 

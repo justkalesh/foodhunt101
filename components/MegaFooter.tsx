@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../services/mockDatabase';
 import { useVendors } from '../hooks/useVendors';
 import { place } from '../utils/format';
+import { useTheme } from '../contexts/ThemeContext';
 
 const Out: React.FC<{ href: string; children: React.ReactNode }> = ({ href, children }) => (
   <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
@@ -24,6 +25,7 @@ export const useHelpChat = () => {
 const MegaFooter: React.FC = () => {
   const { data: vendors = [] } = useVendors();
   const help = useHelpChat();
+  const { theme, setTheme } = useTheme();
 
   const counts = new Map<string, number>();
   for (const v of vendors) {
@@ -76,6 +78,9 @@ const MegaFooter: React.FC = () => {
       </div>
       <div className="fend">
         <p>© 2026 Food-Hunt. Built for LPU, near Phagwara and Jalandhar.</p>
+        <p>Theme: {([['light', 'Light'], ['dark', 'Dark'], ['system', 'Auto']] as const).map(([value, name]) => (
+          <button key={value} className="plain" aria-pressed={theme === value} onClick={() => setTheme(value)}>{name}</button>
+        ))}</p>
         <p>Made by <Out href="https://buildingitlive.com">Building It Live</Out></p>
       </div>
     </footer>

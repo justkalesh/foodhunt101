@@ -8,7 +8,7 @@ import Band from '../components/Band';
 import { VendorFace, busyWord } from '../components/Stall';
 import Modal from '../components/ui/Modal';
 import ConfirmationModal from '../components/ui/ConfirmationModal';
-import { PageLoading } from '../components/ui/LoadingSpinner';
+import { PageLoading, RowSkeletons } from '../components/ui/LoadingSpinner';
 import { Area } from '../components/ui/Field';
 import { useVendorRealtime } from '../hooks/useVendorRealtime';
 import { getEffectiveTrafficConfig } from '../utils/vendorStatus';
@@ -17,7 +17,7 @@ import { useVendor, useVendorReviews, useMenuItems as useMenuItemsQuery } from '
 import { day, many, place, rs } from '../utils/format';
 import { notify } from '../utils/notify';
 
-const FIRST_ITEMS = 24;
+const FIRST_ITEMS = 8;
 const SIZES = ['small_price', 'medium_price', 'large_price', 'xl_price'] as const;
 const sizesOf = (item: MenuItem) => SIZES.map(k => item[k]).filter((n): n is number => n != null && n > 0);
 /** What an item costs at least: its price, or its smallest size */
@@ -53,9 +53,11 @@ const VendorDetail: React.FC = () => {
     const [showPhotos, setShowPhotos] = useState(false);
     const [plate, setPlate] = useState<string[]>([]);
     const [showAll, setShowAll] = useState(false);
+    const [view, setView] = useState<'menu' | 'reviews'>('menu');
+    const [category, setCategory] = useState('');
 
     // A different stall starts with an empty plate
-    useEffect(() => { setPlate([]); setShowAll(false); }, [id]);
+    useEffect(() => { setPlate([]); setShowAll(false); setCategory(''); setView('menu'); }, [id]);
 
     // Sync query data into local state (for optimistic UI updates)
     useEffect(() => {
@@ -224,7 +226,8 @@ const VendorDetail: React.FC = () => {
         const group = groups.find(g => g[0] === name);
         if (group) group[1].push(item); else groups.push([name, [item]]);
     }
-    const visible = new Set(groups.flatMap(g => g[1]).slice(0, showAll ? undefined : FIRST_ITEMS).map(i => i.id));
+    const inCategory = groups.filter(g => !category || g[0] === category).flatMap(g => g[1]);
+    const visible = new Set(inCategory.slice(0, showAll ? undefined : FIRST_ITEMS).map(i => i.id));
 
     const chosen = items.filter(i => plate.includes(i.id));
     const total = chosen.reduce((sum, i) => sum + priceOf(i), 0);
@@ -244,8 +247,8 @@ const VendorDetail: React.FC = () => {
                         <p className="where">{place(vendor.location)}. {(vendor.cuisine || '').replace(/[- ]?food$/i, '') || 'Campus'} food{vendor.lowest_item_price ? `, from ${rs(vendor.lowest_item_price)}` : ''}.</p>
                         <div className="chips acts">
                             {phone && <a href={`tel:${phone}`}><Phone aria-hidden="true" />{phone}</a>}
-                            {vendor.maps_url && <button onClick={handleOpenMap}><MapPin aria-hidden="true" />Open in Maps</button>}
-                            {photos.length > 0 && <button onClick={() => setShowPhotos(true)}><Images aria-hidden="true" />Menu photos ({photos.length})</button>}
+                            {vendor.maps_url && <button onClick={handleOpenMap}><MapPin aria-hidden="true" />Maps</button>}
+                            {photos.length > 0 && <button onClick={() => setShowPhotos(true)}><Images aria-hidden="true" />Photos ({photos.length})</button>}
                             <button onClick={handleShare}><Share2 aria-hidden="true" />Share</button>
                         </div>
                     </div>
@@ -257,7 +260,7 @@ const VendorDetail: React.FC = () => {
                 {vendor.is_accepting_orders === false && (
                     <p className="closed" role="status"><b>Not taking orders right now.</b> This stall is temporarily closed. Check back later.</p>
                 )}
-                <dl className="facts">
+                <dl className="facts tiles">
                     <div><dt>Average meal</dt><dd className="num">{rs(vendor.avg_price_per_meal)}</dd></div>
                     <div><dt>{traffic.isLive ? 'Live right now' : 'Usually'}</dt><dd>{busyWord(vendor)}</dd></div>
                     <div><dt>Rating</dt><dd>{ratingCount ? `${Number(vendor.rating_avg || 0).toFixed(1)} from ${many(ratingCount, 'review')}` : 'No reviews yet'}</dd></div>
@@ -266,8 +269,14 @@ const VendorDetail: React.FC = () => {
                 </dl>
                 {vendor.description && <p className="about">{vendor.description}</p>}
 
+                <div className="switch" role="tablist" aria-label="Menu or reviews">
+                    <i className="slide" aria-hidden="true" style={{ transform: `translateX(${view === 'menu' ? 0 : 100}%)` }} />
+                    <button role="tab" aria-selected={view === 'menu'} onClick={() => setView('menu')}>Menu{items.length > 0 && ` (${items.length})`}</button>
+                    <button role="tab" aria-selected={view === 'reviews'} onClick={() => setView('reviews')}>Reviews ({reviews.length})</button>
+                </div>
+
                 <div className="eat">
-                    <section className="board">
+                    {view === 'menu' && <section className="board" role="tabpanel">
                         <header>
                             <h2 className="mid">Menu</h2>
                             <p>
@@ -275,13 +284,21 @@ const VendorDetail: React.FC = () => {
                                 {vendor.recommended_item_name && ` The stall recommends ${vendor.recommended_item_name.replace(/\.$/, '')}.`}
                             </p>
                         </header>
+                        {menuItems === null && <div style={{ padding: '0 28px 20px' }}><RowSkeletons n={4} /></div>}
+                        {groups.length > 1 && (
+                            <div className="chips cats" role="group" aria-label="Menu sections">
+                                {['', ...groups.map(g => g[0])].map(name => (
+                                    <button key={name} aria-pressed={category === name} onClick={() => { setCategory(name); setShowAll(false); }}>{name ? name.toLowerCase().replace(/^./, c => c.toUpperCase()) : 'All'}</button>
+                                ))}
+                            </div>
+                        )}
                         <div className="dishes">
                             {groups.map(([name, list]) => {
                                 const shown = list.filter(i => visible.has(i.id));
                                 if (!shown.length) return null;
                                 return (
                                     <React.Fragment key={name}>
-                                        {groups.length > 1 && <h3 className="small">{name}</h3>}
+                                        {groups.length > 1 && !category && <h3 className="small">{name}</h3>}
                                         {shown.map(item => {
                                             const sizes = sizesOf(item);
                                             return (
@@ -295,16 +312,17 @@ const VendorDetail: React.FC = () => {
                                 );
                             })}
                         </div>
-                        {visible.size < items.length && <button className="btn more" onClick={() => setShowAll(true)}>Show all {items.length} items</button>}
+                        {visible.size < inCategory.length && <button className="btn more" onClick={() => setShowAll(true)}>Show all {inCategory.length} items</button>}
+                        {showAll && inCategory.length > FIRST_ITEMS && <button className="btn more" onClick={() => setShowAll(false)}>Show fewer</button>}
                         {chosen.length > 0 && (
                             <div className="plate row">
                                 <p aria-live="polite">Your plate: <b className="num">{rs(total)}</b>{hasSizes && ' with the smallest sizes'}<br />Split between 2, that’s {rs(total / 2)} each.</p>
                                 <button className="btn" onClick={splitPlate}>Split this order</button>
                             </div>
                         )}
-                    </section>
+                    </section>}
 
-                    <section>
+                    {view === 'reviews' && <section className="talk" role="tabpanel">
                         <h2 className="mid">What people say</h2>
                         {reviews.length > 0 ? (
                             <>
@@ -328,7 +346,7 @@ const VendorDetail: React.FC = () => {
                         {user
                             ? <button className="btn line" onClick={() => setWriting(true)}>Write a review</button>
                             : <Link className="btn line" to="/login">Sign in to review</Link>}
-                    </section>
+                    </section>}
                 </div>
             </div>
 

@@ -1,10 +1,15 @@
 import { useState, useEffect } from 'react';
-import { getToken, onMessage } from 'firebase/messaging';
-import { messaging } from '../services/firebase';
 import { supabase } from '../services/supabase';
 import { useAuth } from '../contexts/AuthContext';
 
 // iPhone Safari doesn't have the Notification API at all
+// Only fetched when notifications are on or being turned on
+const loadMessaging = async () => {
+    const [{ getToken, onMessage }, { messaging }] = await Promise.all([import('firebase/messaging'), import('../services/firebase')]);
+    return { getToken, onMessage, messaging };
+};
+const TURNED_ON = 'fh-notifications-on';
+
 const isNotificationSupported = typeof window !== 'undefined' && 'Notification' in window;
 
 /** Pass listen: true once, in App. Other screens only read the permission or ask for it. */
@@ -44,6 +49,8 @@ export const usePushNotifications = ({ listen = false } = {}) => {
                 }
 
                 // Get Token using the existing service worker
+                window.dispatchEvent(new Event(TURNED_ON));
+                const { getToken, messaging } = await loadMessaging();
                 const currentToken = await getToken(messaging, {
                     vapidKey: import.meta.env.VITE_FIREBASE_VAPID_KEY,
                     serviceWorkerRegistration: registration
@@ -80,19 +87,26 @@ export const usePushNotifications = ({ listen = false } = {}) => {
             requestPermission();
         }
 
-        // Handle foreground messages
-        const unsubscribe = onMessage(messaging, (payload) => {
-            console.log('Message received. ', payload);
-            setNotification(payload);
-            if (isNotificationSupported) {
-                new Notification(payload.notification?.title || 'New Message', {
-                    body: payload.notification?.body,
-                    icon: '/logo.png'
+        // Handle foreground messages, once permission is there
+        let stop = () => {};
+        let gone = false;
+        const start = async () => {
+            window.removeEventListener(TURNED_ON, start);
+            try {
+                const { onMessage, messaging } = await loadMessaging();
+                if (gone) return;
+                stop = onMessage(messaging, (payload) => {
+                    setNotification(payload);
+                    new Notification(payload.notification?.title || 'New Message', { body: payload.notification?.body, icon: '/logo.png' });
                 });
+            } catch (error) {
+                console.error('Notifications could not start:', error);
             }
-        });
+        };
+        if (Notification.permission === 'granted') start();
+        else window.addEventListener(TURNED_ON, start);
 
-        return () => unsubscribe();
+        return () => { gone = true; window.removeEventListener(TURNED_ON, start); stop(); };
     }, [user]);
 
     return { token, notification, permissionStatus, requestPermission };

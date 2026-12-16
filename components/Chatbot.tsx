@@ -14,6 +14,19 @@ const HELLO = { role: 'bot' as const, text: 'Hey! Hungry? Ask me about cheap foo
 const Chatbot: React.FC = () => {
     const location = useLocation();
     const [isOpen, setIsOpen] = useState(false);
+    const [away, setAway] = useState(false);
+
+    useEffect(() => {
+        let last = window.scrollY;
+        const onScroll = () => {
+            const now = window.scrollY;
+            if (Math.abs(now - last) < 12) return;
+            setAway(now > last && now > 80);
+            last = now;
+        };
+        window.addEventListener('scroll', onScroll, { passive: true });
+        return () => window.removeEventListener('scroll', onScroll);
+    }, []);
     const [messages, setMessages] = useState<{ role: 'user' | 'bot', text: string }[]>(() => {
         const saved = localStorage.getItem('foodiebot_messages');
         if (saved) {
@@ -201,7 +214,7 @@ const Chatbot: React.FC = () => {
 
     return (
         <>
-            <button className="bot" onClick={() => setIsOpen(true)}><MessageSquare aria-hidden="true" /><span>Ask FoodieBot</span></button>
+            <button className={`bot ${away ? 'away' : ''}`} onClick={() => setIsOpen(true)}><MessageSquare aria-hidden="true" /><span>Ask FoodieBot</span></button>
             {isOpen && (
                 <Modal title="FoodieBot" corner bare onClose={() => setIsOpen(false)} action={<button className="plain" onClick={() => setMessages([HELLO])}>Start over</button>}>
                     <div className="msgs" ref={scrollRef} aria-live="polite">
