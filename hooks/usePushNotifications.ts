@@ -7,7 +7,8 @@ import { useAuth } from '../contexts/AuthContext';
 // iPhone Safari doesn't have the Notification API at all
 const isNotificationSupported = typeof window !== 'undefined' && 'Notification' in window;
 
-export const usePushNotifications = () => {
+/** Pass listen: true once, in App. Other screens only read the permission or ask for it. */
+export const usePushNotifications = ({ listen = false } = {}) => {
     const { user } = useAuth();
     const [token, setToken] = useState<string | null>(null);
     const [notification, setNotification] = useState<any>(null);
@@ -69,7 +70,7 @@ export const usePushNotifications = () => {
     };
 
     useEffect(() => {
-        if (!user) return;
+        if (!user || !listen) return;
 
         // Skip everything if Notification API is not available (iOS Safari)
         if (!isNotificationSupported) return;

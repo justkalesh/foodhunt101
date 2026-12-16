@@ -1,18 +1,31 @@
-
 import React, { useEffect, useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { Camera, Star } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/mockDatabase';
 import { UserRole, Vendor, MenuItem, TrafficLevel } from '../types';
-import { Trash2, Edit, Plus, X, AlertTriangle, Utensils, Star, Camera, Loader2, Signal } from 'lucide-react';
-import { motion } from 'framer-motion';
 import { PageLoading } from '../components/ui/LoadingSpinner';
 import ImageUpload from '../components/ui/ImageUpload';
-import { TRAFFIC_CONFIG } from '../utils/vendorStatus';
+import Modal from '../components/ui/Modal';
+import ConfirmationModal from '../components/ui/ConfirmationModal';
+import { Area, Choice, Field } from '../components/ui/Field';
+import { getEffectiveTrafficConfig } from '../utils/vendorStatus';
+import { place, rs } from '../utils/format';
+import { notify } from '../utils/notify';
+
+const CROWD: [TrafficLevel, string][] = [['low', 'Quiet'], ['moderate', 'Steady'], ['high', 'Busy'], ['very_busy', 'Packed']];
+const TWO_HOURS = 2 * 60 * 60 * 1000;
+
+const priceText = (item: MenuItem) => {
+  const sizes = ([['S', item.small_price], ['M', item.medium_price], ['L', item.large_price], ['XL', item.xl_price]] as const).filter(([, n]) => n != null);
+  return sizes.length ? sizes.map(([k, n]) => `${k} ${rs(n)}`).join(', ') : rs(item.price);
+};
 
 const AdminVendors: React.FC = () => {
   const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -56,10 +69,6 @@ const AdminVendors: React.FC = () => {
   const [isScanning, setIsScanning] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Live Status Modal State
-  const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
-  const [statusVendor, setStatusVendor] = useState<Vendor | null>(null);
-
   useEffect(() => {
     if (authLoading) return;
     if (!user) {
@@ -74,10 +83,12 @@ const AdminVendors: React.FC = () => {
   }, [user, authLoading, navigate]);
 
   const fetchVendors = async () => {
-    setLoading(true);
     const res = await api.vendors.getAll();
     if (res.success && res.data) {
       setVendors(res.data);
+      queryClient.setQueryData(['vendors'], res.data); // keep the public pages in step
+    } else {
+      notify.bad(res.message);
     }
     setLoading(false);
   };
@@ -96,11 +107,11 @@ const AdminVendors: React.FC = () => {
     if (!selectedVendorForMenu || !newMenuItemName) return;
 
     if (!hasSizeVariants && !newMenuItemPrice) {
-      alert('Please enter a price');
+      notify.bad('Add a price.');
       return;
     }
     if (hasSizeVariants && !smallPrice && !mediumPrice && !largePrice && !xlPrice) {
-      alert('Please enter at least one size price');
+      notify.bad('Add a price for at least one size.');
       return;
     }
 
@@ -129,7 +140,7 @@ const AdminVendors: React.FC = () => {
       setXlPrice('');
       setHasSizeVariants(false);
     } else {
-      alert(res.message);
+      notify.bad(res.message);
     }
     setAddingMenuItem(false);
   };
@@ -149,7 +160,7 @@ const AdminVendors: React.FC = () => {
 
     const imageFiles = [...files].filter(f => f.type.startsWith('image/'));
     if (imageFiles.length === 0) {
-      alert('Please select image file(s).');
+      notify.bad('Pick at least one picture.');
       return;
     }
 
@@ -209,13 +220,13 @@ const AdminVendors: React.FC = () => {
       }
 
       if (totalAdded > 0) {
-        alert(`Successfully added ${totalAdded} menu items from ${imageFiles.length} image(s)!`);
+        notify.ok(`Added ${totalAdded} menu items from ${imageFiles.length} ${imageFiles.length === 1 ? 'photo' : 'photos'}.`);
       } else {
-        alert('No menu items could be extracted from the image(s).');
+        notify.bad('No items could be read from those photos. Try a sharper, straight-on picture.');
       }
     } catch (error) {
       console.error('File processing error:', error);
-      alert('Failed to process the image(s).');
+      notify.bad('Those photos couldn’t be read. Please try again.');
     } finally {
       setIsScanning(false);
     }
@@ -230,7 +241,7 @@ const AdminVendors: React.FC = () => {
     if (res.success) {
       setMenuItems(menuItems.filter(item => item.id !== itemId));
     } else {
-      alert(res.message);
+      notify.bad(res.message);
     }
   };
 
@@ -276,15 +287,15 @@ const AdminVendors: React.FC = () => {
     if (!editingItemId || !selectedVendorForMenu) return;
 
     if (!editName.trim()) {
-      alert('Item name is required');
+      notify.bad('Give the item a name.');
       return;
     }
     if (!editHasSizes && !editPrice) {
-      alert('Please enter a price');
+      notify.bad('Add a price.');
       return;
     }
     if (editHasSizes && !editSmallPrice && !editMediumPrice && !editLargePrice && !editXlPrice) {
-      alert('Please enter at least one size price');
+      notify.bad('Add a price for at least one size.');
       return;
     }
 
@@ -308,7 +319,7 @@ const AdminVendors: React.FC = () => {
       setMenuItems(menuItems.map(item => item.id === editingItemId ? res.data! : item));
       cancelEdit();
     } else {
-      alert(res.message || 'Failed to update item');
+      notify.bad(res.message);
     }
     setSavingEdit(false);
   };
@@ -322,13 +333,28 @@ const AdminVendors: React.FC = () => {
         return i;
       }));
     } else {
-      alert(res.message);
+      notify.bad(res.message);
     }
   };
 
-  const handleToggleStatus = async (vendor: Vendor) => {
-    await api.admin.vendors.update(vendor.id, { is_active: !vendor.is_active });
-    fetchVendors();
+  /** Save a quick change from the table, and put it back if the save fails */
+  const quickSave = async (vendor: Vendor, updates: Partial<Vendor>, done: string) => {
+    const merge = (v: Vendor, u: Partial<Vendor>) => v.id === vendor.id ? { ...v, ...u } : v;
+    setVendors(prev => prev.map(v => merge(v, updates)));
+    const res = await api.admin.vendors.update(vendor.id, updates);
+    if (res.success) {
+      notify.ok(done);
+      queryClient.invalidateQueries({ queryKey: ['vendors'] });
+    } else {
+      setVendors(prev => prev.map(v => v.id === vendor.id ? vendor : v));
+      notify.bad(res.message);
+    }
+  };
+
+  const setTraffic = (vendor: Vendor, level: string) => {
+    if (!level) return quickSave(vendor, { traffic_level: null, traffic_level_expires_at: null } as any, `${vendor.name} is back to its usual level.`);
+    const word = CROWD.find(c => c[0] === level)?.[1].toLowerCase();
+    return quickSave(vendor, { traffic_level: level as TrafficLevel, traffic_level_expires_at: new Date(Date.now() + TWO_HOURS).toISOString() }, `${vendor.name} is marked ${word} for the next 2 hours.`);
   };
 
   const promptDelete = (id: string) => {
@@ -337,8 +363,9 @@ const AdminVendors: React.FC = () => {
 
   const executeDelete = async () => {
     if (!deleteId) return;
-    await api.admin.vendors.delete(deleteId);
+    const res = await api.admin.vendors.delete(deleteId);
     setDeleteId(null);
+    if (res.success) { setIsModalOpen(false); notify.ok('Vendor deleted.'); } else notify.bad(res.message);
     fetchVendors();
   };
 
@@ -368,13 +395,17 @@ const AdminVendors: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentVendor.name || !currentVendor.location) return alert("Name and Location required");
+    if (!currentVendor.name?.trim() || !place(currentVendor.location)) { notify.bad('A stall needs a name and a place.'); return; }
 
-    if (isEditing && currentVendor.id) {
-      await api.admin.vendors.update(currentVendor.id, currentVendor);
-    } else {
-      await api.admin.vendors.create(currentVendor as Omit<Vendor, 'id' | 'created_at'>);
-    }
+    // Stray spaces used to create two versions of the same place
+    const tidy = { ...currentVendor, name: currentVendor.name.trim(), location: place(currentVendor.location) };
+    // These two are worked out from reviews when vendors load. They aren't edited here.
+    delete tidy.popularity_score; delete tidy.rating_avg; delete tidy.rating_count;
+    const res = isEditing && currentVendor.id
+      ? await api.admin.vendors.update(currentVendor.id, tidy)
+      : await api.admin.vendors.create({ ...tidy, popularity_score: 80 } as Omit<Vendor, 'id' | 'created_at'>);
+    if (!res.success) { notify.bad(res.message); return; }
+    notify.ok(isEditing ? 'Vendor saved.' : 'Vendor added.');
     setIsModalOpen(false);
     fetchVendors();
   };
@@ -385,583 +416,176 @@ const AdminVendors: React.FC = () => {
 
     setCurrentVendor(prev => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : (type === 'number' ? parseFloat(value) : value)
+      [name]: type === 'checkbox' ? checked : (type === 'number' ? (value === '' ? undefined : parseFloat(value)) : value)
     }));
   };
 
-  if (loading) return <PageLoading message="Loading vendors..." />;
+  if (loading) return <PageLoading message="Loading vendors…" />;
 
-  // ===== CHILD COMPONENT - NO PAGE WRAPPER, JUST TOOLBAR + TABLE + MODALS =====
+  const places = [...new Set(vendors.map(v => place(v.location)).filter(Boolean))].sort();
+  const menuGroupNames = [...new Set(menuItems.map(i => i.category).filter(Boolean))] as string[];
+  const images = currentVendor.menu_image_urls || [];
+  const setImages = (menu_image_urls: string[]) => setCurrentVendor(v => ({ ...v, menu_image_urls }));
+
   return (
     <>
-      {/* Toolbar */}
-      <div className="flex items-center justify-between p-4 border-b border-gray-100 dark:border-slate-800">
-        <h2 className="text-xl font-bold text-gray-900 dark:text-white">Vendor Management</h2>
-        <button
-          onClick={openAddModal}
-          className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-xl flex items-center gap-2 font-bold shadow-sm transition-all hover:-translate-y-0.5"
-        >
-          <Plus size={18} />
-          Add Vendor
-        </button>
-      </div>
-
-      {/* Table Card */}
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-100 dark:divide-slate-800">
-          <thead className="bg-gray-50 dark:bg-slate-800">
+      <div className="row thead"><h2 className="mid">Vendors</h2><button className="btn" onClick={openAddModal}>Add a vendor</button></div>
+      <div className="scroller">
+        <table>
+          <thead>
             <tr>
-              <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Name</th>
-              <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Details</th>
-              <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Pricing (₹)</th>
-              <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
-              <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>
+              <th scope="col">Name</th><th scope="col" className="hide">Place</th><th scope="col" className="r hide">Average meal</th>
+              <th scope="col" className="hide">Traffic</th><th scope="col">Open</th><th scope="col">Listed</th><th scope="col"><span className="vh">Actions</span></th>
             </tr>
           </thead>
-          <tbody className="bg-white dark:bg-slate-900 divide-y divide-gray-100 dark:divide-slate-800">
-            {vendors.map((vendor) => (
-              <tr key={vendor.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-colors">
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <div className="flex items-center">
-                    <div className="h-12 w-12 flex-shrink-0">
-                      <img className="h-12 w-12 rounded-xl object-cover border border-gray-100 dark:border-slate-700" src={vendor.logo_url || vendor.menu_image_urls?.[0]} alt={`${vendor.name} logo`} />
-                    </div>
-                    <div className="ml-4">
-                      <div className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                        {vendor.name}
-                        {vendor.is_featured && <span className="text-xs bg-gradient-to-r from-yellow-400 to-amber-500 text-white px-2 py-0.5 rounded-full font-bold">⭐ Featured</span>}
-                      </div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400">{vendor.location}</div>
-                      <div className="text-xs text-gray-400 dark:text-gray-500">Order: {vendor.sort_order}</div>
-                    </div>
-                  </div>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <div className="text-sm text-gray-900 dark:text-gray-100">{vendor.cuisine}</div>
-                  <div className="text-xs text-gray-500 dark:text-gray-400">{vendor.origin_tag}</div>
-                  <div className="text-xs text-primary-600 dark:text-primary-400 mt-1">{vendor.contact_number}</div>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
-                  <span className="font-semibold text-gray-900 dark:text-white">₹{vendor.lowest_item_price}</span> - ₹{vendor.avg_price_per_meal}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <button
-                    onClick={() => handleToggleStatus(vendor)}
-                    className={`px-3 py-1 inline-flex text-xs leading-5 font-bold rounded-full transition-colors cursor-pointer ${vendor.is_active
-                      ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 hover:bg-green-200 dark:hover:bg-green-900/50'
-                      : 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50'
-                      }`}
-                  >
-                    {vendor.is_active ? 'Active' : 'Inactive'}
-                  </button>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium space-x-2">
-                  <button onClick={() => openEditModal(vendor)} className="text-primary-600 hover:text-primary-900 dark:hover:text-primary-400 inline-flex items-center gap-1">
-                    <Edit size={16} />
-                  </button>
-                  <button onClick={() => openMenuModal(vendor)} className="text-secondary-600 hover:text-secondary-900 dark:hover:text-secondary-400 inline-flex items-center gap-1" title="Manage Menu">
-                    <Utensils size={16} />
-                  </button>
-                  <button onClick={() => { setStatusVendor(vendor); setIsStatusModalOpen(true); }} className="text-emerald-600 hover:text-emerald-900 dark:hover:text-emerald-400 inline-flex items-center gap-1" title="Live Status">
-                    <Signal size={16} />
-                  </button>
-                  <button onClick={() => promptDelete(vendor.id)} className="text-red-600 hover:text-red-900 dark:hover:text-red-400 inline-flex items-center gap-1">
-                    <Trash2 size={16} />
-                  </button>
-                </td>
-              </tr>
-            ))}
+          <tbody>
+            {vendors.map(vendor => {
+              const live = getEffectiveTrafficConfig(vendor);
+              const usual = CROWD.find(c => c[0] === getEffectiveTrafficConfig({ ...vendor, traffic_level: undefined }).key)?.[1].toLowerCase();
+              return (
+                <tr key={vendor.id}>
+                  <td><Link to={`/vendors/${vendor.id}`}>{vendor.name}</Link>{vendor.is_featured && <small className="soft">Hidden gem</small>}</td>
+                  <td className="hide">{place(vendor.location)}</td>
+                  <td className="r num hide">{rs(vendor.avg_price_per_meal)}</td>
+                  <td className="hide">
+                    <select aria-label={`Traffic at ${vendor.name}`} value={live.isLive ? live.key : ''} onChange={e => setTraffic(vendor, e.target.value)}>
+                      <option value="">Usual ({usual})</option>
+                      {CROWD.map(([k, word]) => <option key={k} value={k}>{word}</option>)}
+                    </select>
+                  </td>
+                  <td><input type="checkbox" aria-label={`${vendor.name} is taking orders`} checked={vendor.is_accepting_orders !== false}
+                    onChange={e => quickSave(vendor, { is_accepting_orders: e.target.checked }, `${vendor.name} is ${e.target.checked ? 'taking orders' : 'closed for orders'}.`)} /></td>
+                  <td><input type="checkbox" aria-label={`${vendor.name} is listed in the app`} checked={vendor.is_active !== false}
+                    onChange={e => quickSave(vendor, { is_active: e.target.checked }, `${vendor.name} is ${e.target.checked ? 'listed again' : 'hidden from the app'}.`)} /></td>
+                  <td className="do">
+                    <button className="plain" onClick={() => openMenuModal(vendor)} aria-label={`Menu for ${vendor.name}`}>Menu</button>
+                    <button className="plain" onClick={() => openEditModal(vendor)} aria-label={`Edit ${vendor.name}`}>Edit</button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
-      {/* Edit/Create Vendor Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto border border-gray-200 dark:border-slate-700">
-            <div className="p-6 border-b border-gray-100 dark:border-slate-800 flex justify-between items-center sticky top-0 bg-white dark:bg-slate-900 z-10">
-              <h2 className="text-xl font-bold text-gray-900 dark:text-white">{isEditing ? 'Edit Vendor' : 'Add New Vendor'}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-gray-500 hover:text-gray-700 dark:text-gray-400"><X size={24} /></button>
+        <Modal wide title={isEditing ? `Edit ${currentVendor.name || 'vendor'}` : 'Add a vendor'} onClose={() => setIsModalOpen(false)}>
+          <form onSubmit={handleSave}>
+            <div className="duo">
+              <Field label="Stall name" name="name" required value={currentVendor.name || ''} onChange={handleChange} />
+              <Field label="Place" name="location" required list="places" value={currentVendor.location || ''} onChange={handleChange} />
+              <datalist id="places">{places.map(p => <option key={p} value={p} />)}</datalist>
             </div>
-            <form onSubmit={handleSave} className="p-6 grid gap-6 md:grid-cols-2">
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Vendor Name</label>
-                <input name="name" type="text" required value={currentVendor.name} onChange={handleChange} className="w-full p-2 border rounded-xl dark:bg-slate-800 dark:border-slate-700 dark:text-white" />
-              </div>
-              <div className="md:col-span-1">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Sort Order</label>
-                <input name="sort_order" type="number" value={currentVendor.sort_order} onChange={handleChange} className="w-full p-2 border rounded-xl dark:bg-slate-800 dark:border-slate-700 dark:text-white" />
-              </div>
-              <div className="md:col-span-1 flex items-end pb-3">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input name="is_featured" type="checkbox" checked={currentVendor.is_featured || false} onChange={handleChange} className="w-5 h-5 text-primary-600 rounded" />
-                  <span className="text-sm font-medium text-gray-900 dark:text-white">Featured Vendor</span>
-                </label>
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
-                <textarea name="description" rows={3} value={currentVendor.description} onChange={handleChange} className="w-full p-2 border rounded-xl dark:bg-slate-800 dark:border-slate-700 dark:text-white" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Location</label>
-                <input name="location" type="text" required value={currentVendor.location} onChange={handleChange} className="w-full p-2 border rounded-xl dark:bg-slate-800 dark:border-slate-700 dark:text-white" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Cuisine</label>
-                <input name="cuisine" type="text" required value={currentVendor.cuisine} onChange={handleChange} className="w-full p-2 border rounded-xl dark:bg-slate-800 dark:border-slate-700 dark:text-white" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Origin Tag</label>
-                <select name="origin_tag" value={currentVendor.origin_tag} onChange={handleChange} className="w-full p-2 border rounded-xl dark:bg-slate-800 dark:border-slate-700 dark:text-white">
-                  {['North', 'South', 'West', 'Chinese', 'Indo-Chinese', 'Other'].map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Rush Level</label>
-                <select name="rush_level" value={currentVendor.rush_level} onChange={handleChange} className="w-full p-2 border rounded-xl dark:bg-slate-800 dark:border-slate-700 dark:text-white">
-                  {['low', 'mid', 'high'].map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Contact Number</label>
-                <input name="contact_number" type="text" value={currentVendor.contact_number || ''} onChange={handleChange} className="w-full p-2 border rounded-xl dark:bg-slate-800 dark:border-slate-700 dark:text-white" />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Google Maps Link</label>
-                <input
-                  name="maps_url"
-                  type="url"
-                  placeholder="https://maps.app.goo.gl/... or https://goo.gl/maps/..."
-                  value={currentVendor.maps_url || ''}
-                  onChange={handleChange}
-                  className="w-full p-2 border rounded-xl dark:bg-slate-800 dark:border-slate-700 dark:text-white"
-                />
-                <p className="text-xs text-gray-400 mt-1">Paste the share link from Google Maps</p>
-              </div>
-              <div className="md:col-span-2">
-                <ImageUpload
-                  label="Vendor Logo"
-                  folder="logos"
-                  currentUrl={currentVendor.logo_url || undefined}
-                  onUpload={(url) => setCurrentVendor({ ...currentVendor, logo_url: url })}
-                  onDelete={() => setCurrentVendor({ ...currentVendor, logo_url: '' })}
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Menu Images</label>
-                <div className="grid grid-cols-2 gap-3">
-                  {(currentVendor.menu_image_urls || []).map((url, index) => (
-                    <ImageUpload
-                      key={index}
-                      folder="menus"
-                      currentUrl={url || undefined}
-                      onUpload={(newUrl) => {
-                        const newUrls = [...(currentVendor.menu_image_urls || [])];
-                        newUrls[index] = newUrl;
-                        setCurrentVendor({ ...currentVendor, menu_image_urls: newUrls });
-                      }}
-                      onDelete={() => {
-                        const newUrls = [...(currentVendor.menu_image_urls || [])];
-                        newUrls.splice(index, 1);
-                        setCurrentVendor({ ...currentVendor, menu_image_urls: newUrls });
-                      }}
-                    />
-                  ))}
-                  {/* Add new image(s) slot */}
+            <Area label="Description" name="description" value={currentVendor.description || ''} onChange={handleChange} />
+            <div className="duo">
+              <Field label="Cuisine" name="cuisine" required value={currentVendor.cuisine || ''} onChange={handleChange} />
+              <Choice label="Origin" name="origin_tag" options={['North', 'South', 'West', 'Chinese', 'Indo-Chinese', 'Other']} value={currentVendor.origin_tag} onChange={handleChange} />
+            </div>
+            <div className="duo">
+              <Field label="Phone" name="contact_number" type="tel" value={currentVendor.contact_number || ''} onChange={handleChange} />
+              <Field label="Google Maps link" name="maps_url" type="url" placeholder="https://maps.app.goo.gl/…" value={currentVendor.maps_url || ''} onChange={handleChange} />
+            </div>
+            <div className="duo">
+              <Choice label="Usual traffic" name="rush_level" options={[['low', 'Quiet'], ['mid', 'Steady'], ['high', 'Busy']]} value={currentVendor.rush_level} onChange={handleChange} />
+              <Field label="Position in the list" name="sort_order" type="number" value={currentVendor.sort_order ?? ''} onChange={handleChange} />
+            </div>
+            <label className="check"><input name="is_featured" type="checkbox" checked={currentVendor.is_featured || false} onChange={handleChange} /> Show as a hidden gem</label>
+            <ImageUpload
+              label="Photo of their sign (a wide picture works best)" folder="logos" currentUrl={currentVendor.logo_url || undefined}
+              onUpload={url => setCurrentVendor(v => ({ ...v, logo_url: url }))} onDelete={() => setCurrentVendor(v => ({ ...v, logo_url: '' }))}
+            />
+            <div>
+              <h3>Menu photos</h3>
+              <div className="duo">
+                {images.map((url, index) => (
                   <ImageUpload
-                    folder="menus"
-                    label=""
-                    multiple
-                    onUpload={(url) => {
-                      const newUrls = [...(currentVendor.menu_image_urls || []), url];
-                      setCurrentVendor({ ...currentVendor, menu_image_urls: newUrls });
-                    }}
-                    onMultiUpload={(urls) => {
-                      const newUrls = [...(currentVendor.menu_image_urls || []), ...urls];
-                      setCurrentVendor({ ...currentVendor, menu_image_urls: newUrls });
-                    }}
+                    key={url || index} label="" folder="menus" currentUrl={url || undefined}
+                    onUpload={newUrl => setImages(images.map((u, i) => i === index ? newUrl : u))}
+                    onDelete={() => setImages(images.filter((_, i) => i !== index))}
                   />
-                </div>
+                ))}
+                <ImageUpload label="" folder="menus" multiple onUpload={url => setImages([...images, url])} onMultiUpload={urls => setImages([...images, ...urls])} />
               </div>
-              <div className="md:col-span-2 pt-4 flex gap-4">
-                <button type="submit" className="flex-1 bg-primary-600 hover:bg-primary-700 text-white py-3 rounded-xl font-bold transition">
-                  {isEditing ? 'Save Changes' : 'Create Vendor'}
-                </button>
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-6 py-3 border border-gray-300 dark:border-slate-700 rounded-xl text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-800 transition">
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            </div>
+            <button className="btn wide">{isEditing ? 'Save changes' : 'Add vendor'}</button>
+            {isEditing && <button type="button" className="plain" style={{ justifySelf: 'start' }} onClick={() => promptDelete(currentVendor.id!)}>Delete this vendor</button>}
+          </form>
+        </Modal>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deleteId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-sm p-6 text-center border border-gray-200 dark:border-slate-700">
-            <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4">
-              <AlertTriangle size={32} />
-            </div>
-            <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Delete Vendor?</h3>
-            <p className="text-gray-500 dark:text-gray-400 mb-6">
-              Are you sure you want to delete this vendor? This action cannot be undone.
-            </p>
-            <div className="flex gap-4">
-              <button
-                onClick={() => setDeleteId(null)}
-                className="flex-1 px-4 py-2 border border-gray-300 dark:border-slate-700 rounded-xl text-gray-700 dark:text-gray-300 font-medium hover:bg-gray-50 dark:hover:bg-slate-800"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={executeDelete}
-                className="flex-1 px-4 py-2 bg-red-600 text-white rounded-xl font-medium hover:bg-red-700"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Menu Management Modal */}
       {isMenuModalOpen && selectedVendorForMenu && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col border border-gray-200 dark:border-slate-700">
-            <div className="p-6 border-b border-gray-100 dark:border-slate-800 flex justify-between items-center bg-gray-50 dark:bg-slate-800">
-              <div>
-                <h2 className="text-xl font-bold text-gray-900 dark:text-white">Manage Menu</h2>
-                <p className="text-sm text-gray-500 dark:text-gray-400">for {selectedVendorForMenu.name}</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isScanning}
-                  className="bg-secondary-600 hover:bg-secondary-700 disabled:bg-secondary-400 text-white px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-colors"
-                >
-                  {isScanning ? (
-                    <>
-                      <Loader2 size={18} className="animate-spin" />
-                      Scanning...
-                    </>
-                  ) : (
-                    <>
-                      <Camera size={18} />
-                      Scan Menu Images
-                    </>
-                  )}
-                </button>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  accept="image/*"
-                  multiple
-                  onChange={handleScanMenu}
-                  className="hidden"
-                />
-                <button onClick={() => setIsMenuModalOpen(false)} className="text-gray-500 hover:text-gray-700 dark:text-gray-400"><X size={24} /></button>
-              </div>
+        <Modal wide title={`${selectedVendorForMenu.name} menu`} onClose={() => { setIsMenuModalOpen(false); cancelEdit(); }} locked={isScanning}>
+          <button type="button" className="btn" onClick={() => fileInputRef.current?.click()} disabled={isScanning}>
+            <Camera aria-hidden="true" />{isScanning ? 'Reading the photos…' : 'Scan menu photos'}
+          </button>
+          <input type="file" ref={fileInputRef} accept="image/*" multiple onChange={handleScanMenu} hidden />
+
+          <form onSubmit={handleAddMenuItem}>
+            <div className="menuform">
+              <Field label="New item" required placeholder="Paneer roll" value={newMenuItemName} onChange={e => setNewMenuItemName(e.target.value)} />
+              <Field label="Category" list="categories" placeholder="Rolls" value={newMenuItemCategory} onChange={e => setNewMenuItemCategory(e.target.value)} />
+              <datalist id="categories">{menuGroupNames.map(c => <option key={c} value={c} />)}</datalist>
             </div>
+            {hasSizeVariants ? (
+              <div className="sizes">
+                <Field label="S (₹)" type="number" min={1} value={smallPrice} onChange={e => setSmallPrice(e.target.value)} />
+                <Field label="M (₹)" type="number" min={1} value={mediumPrice} onChange={e => setMediumPrice(e.target.value)} />
+                <Field label="L (₹)" type="number" min={1} value={largePrice} onChange={e => setLargePrice(e.target.value)} />
+                <Field label="XL (₹)" type="number" min={1} value={xlPrice} onChange={e => setXlPrice(e.target.value)} />
+              </div>
+            ) : (
+              <Field label="Price (₹)" type="number" min={1} value={newMenuItemPrice} onChange={e => setNewMenuItemPrice(e.target.value)} />
+            )}
+            <label className="check"><input type="checkbox" checked={hasSizeVariants} onChange={e => { setHasSizeVariants(e.target.checked); setSmallPrice(''); setMediumPrice(''); setLargePrice(''); setXlPrice(''); }} /> Comes in sizes</label>
+            <button className="btn line" disabled={addingMenuItem}>{addingMenuItem ? 'Adding…' : 'Add item'}</button>
+          </form>
 
-            <div className="p-6 overflow-y-auto flex-1 custom-scrollbar dark:bg-slate-900">
-              {/* Add Item Form */}
-              <form onSubmit={handleAddMenuItem} className="flex gap-4 mb-8 bg-gray-50 dark:bg-slate-800 p-4 rounded-xl border border-gray-100 dark:border-slate-700">
-                <div className="flex-1">
-                  <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Item Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Butter Chicken"
-                    value={newMenuItemName}
-                    onChange={(e) => setNewMenuItemName(e.target.value)}
-                    className="w-full p-2 rounded-xl border dark:border-slate-600 dark:bg-slate-900 dark:text-white text-sm"
-                  />
+          <h3>{menuItems.length ? `On the menu (${menuItems.length})` : 'Nothing on the menu yet. Add an item or scan a photo.'}</h3>
+          <div>
+            {menuItems.map(item => editingItemId === item.id ? (
+              <form key={item.id} className="sumup" onSubmit={e => { e.preventDefault(); handleSaveEdit(); }}>
+                <div className="menuform">
+                  <Field label="Item" required value={editName} onChange={e => setEditName(e.target.value)} />
+                  <Field label="Category" list="categories" value={editCategory} onChange={e => setEditCategory(e.target.value)} />
                 </div>
-                <div className="flex-1">
-                  <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Category</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Starters"
-                    value={newMenuItemCategory}
-                    onChange={(e) => setNewMenuItemCategory(e.target.value)}
-                    className="w-full p-2 rounded-xl border dark:border-slate-600 dark:bg-slate-900 dark:text-white text-sm"
-                  />
-                </div>
-
-                {!hasSizeVariants ? (
-                  <div className="w-32">
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-bold text-gray-500 uppercase">Price (₹)</label>
-                      <button
-                        type="button"
-                        onClick={() => setHasSizeVariants(true)}
-                        className="text-xs bg-blue-100 hover:bg-blue-200 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 px-1.5 py-0.5 rounded font-bold"
-                        title="Enable S/M/L/XL sizes"
-                      >
-                        S/M/L/XL
-                      </button>
-                    </div>
-                    <input
-                      type="number"
-                      placeholder="99"
-                      value={newMenuItemPrice}
-                      onChange={(e) => setNewMenuItemPrice(e.target.value)}
-                      className="w-full p-2 rounded-xl border dark:border-slate-600 dark:bg-slate-900 dark:text-white text-sm"
-                    />
+                {editHasSizes ? (
+                  <div className="sizes">
+                    <Field label="S (₹)" type="number" min={1} value={editSmallPrice} onChange={e => setEditSmallPrice(e.target.value)} />
+                    <Field label="M (₹)" type="number" min={1} value={editMediumPrice} onChange={e => setEditMediumPrice(e.target.value)} />
+                    <Field label="L (₹)" type="number" min={1} value={editLargePrice} onChange={e => setEditLargePrice(e.target.value)} />
+                    <Field label="XL (₹)" type="number" min={1} value={editXlPrice} onChange={e => setEditXlPrice(e.target.value)} />
                   </div>
                 ) : (
-                  <div className="flex gap-2">
-                    <div className="w-20">
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="block text-xs font-bold text-gray-500 uppercase">Small</label>
-                        <button
-                          type="button"
-                          onClick={() => { setHasSizeVariants(false); setSmallPrice(''); setMediumPrice(''); setLargePrice(''); setXlPrice(''); }}
-                          className="text-xs text-red-500 hover:text-red-700"
-                          title="Switch to single price"
-                        >
-                          ×
-                        </button>
-                      </div>
-                      <input
-                        type="number"
-                        placeholder="S"
-                        value={smallPrice}
-                        onChange={(e) => setSmallPrice(e.target.value)}
-                        className="w-full p-2 rounded-xl border dark:border-slate-600 dark:bg-slate-900 dark:text-white text-sm"
-                      />
-                    </div>
-                    <div className="w-20">
-                      <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Medium</label>
-                      <input
-                        type="number"
-                        placeholder="M"
-                        value={mediumPrice}
-                        onChange={(e) => setMediumPrice(e.target.value)}
-                        className="w-full p-2 rounded-xl border dark:border-slate-600 dark:bg-slate-900 dark:text-white text-sm"
-                      />
-                    </div>
-                    <div className="w-16">
-                      <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Large</label>
-                      <input
-                        type="number"
-                        placeholder="L"
-                        value={largePrice}
-                        onChange={(e) => setLargePrice(e.target.value)}
-                        className="w-full p-2 rounded-xl border dark:border-slate-600 dark:bg-slate-900 dark:text-white text-sm"
-                      />
-                    </div>
-                    <div className="w-16">
-                      <label className="block text-xs font-bold text-gray-500 uppercase mb-1">XL</label>
-                      <input
-                        type="number"
-                        placeholder="XL"
-                        value={xlPrice}
-                        onChange={(e) => setXlPrice(e.target.value)}
-                        className="w-full p-2 rounded-xl border dark:border-slate-600 dark:bg-slate-900 dark:text-white text-sm"
-                      />
-                    </div>
-                  </div>
+                  <Field label="Price (₹)" type="number" min={1} value={editPrice} onChange={e => setEditPrice(e.target.value)} />
                 )}
-
-                <div className="flex items-end">
-                  <button
-                    type="submit"
-                    disabled={addingMenuItem}
-                    className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 h-[38px]"
-                  >
-                    <Plus size={16} /> Add
-                  </button>
+                <label className="check"><input type="checkbox" checked={editHasSizes} onChange={e => setEditHasSizes(e.target.checked)} /> Comes in sizes</label>
+                <div className="two">
+                  <button type="button" className="btn line" onClick={cancelEdit}>Cancel</button>
+                  <button className="btn" disabled={savingEdit}>{savingEdit ? 'Saving…' : 'Save item'}</button>
                 </div>
               </form>
-
-              {/* Items List */}
-              <div className="space-y-2">
-                <h3 className="font-bold text-gray-700 dark:text-gray-300 mb-2">Current Menu Items ({menuItems.length})</h3>
-                {menuItems.length === 0 ? (
-                  <div className="text-center py-8 text-gray-400 italic bg-gray-50 dark:bg-slate-800/50 rounded-xl">
-                    No menu items found. Add one above!
-                  </div>
-                ) : (
-                  <div className="bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-700 rounded-xl divide-y dark:divide-slate-700">
-                    {menuItems.map(item => (
-                      <div key={item.id}>
-                        {editingItemId === item.id ? (
-                          <div className="p-3 bg-gray-50 dark:bg-slate-800/50">
-                            <div className="flex flex-wrap gap-3 mb-3">
-                              <input
-                                type="text"
-                                value={editName}
-                                onChange={(e) => setEditName(e.target.value)}
-                                placeholder="Item Name"
-                                className="flex-1 min-w-[150px] px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-sm"
-                              />
-                              <input
-                                type="text"
-                                value={editCategory}
-                                onChange={(e) => setEditCategory(e.target.value)}
-                                placeholder="Category"
-                                className="w-[120px] px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-sm"
-                              />
-                            </div>
-
-                            <div className="flex flex-wrap gap-3 mb-3 items-center">
-                              <button
-                                type="button"
-                                onClick={() => setEditHasSizes(!editHasSizes)}
-                                className={`px-3 py-2 rounded-xl text-sm font-bold transition-colors ${editHasSizes
-                                  ? 'bg-primary-600 text-white'
-                                  : 'bg-gray-200 dark:bg-slate-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-slate-600'
-                                  }`}
-                              >
-                                S/M/L/XL
-                              </button>
-
-                              {editHasSizes ? (
-                                <>
-                                  <input type="number" value={editSmallPrice} onChange={(e) => setEditSmallPrice(e.target.value)} placeholder="S ₹" className="w-[60px] px-2 py-2 rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-sm" />
-                                  <input type="number" value={editMediumPrice} onChange={(e) => setEditMediumPrice(e.target.value)} placeholder="M ₹" className="w-[60px] px-2 py-2 rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-sm" />
-                                  <input type="number" value={editLargePrice} onChange={(e) => setEditLargePrice(e.target.value)} placeholder="L ₹" className="w-[60px] px-2 py-2 rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-sm" />
-                                  <input type="number" value={editXlPrice} onChange={(e) => setEditXlPrice(e.target.value)} placeholder="XL ₹" className="w-[60px] px-2 py-2 rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-sm" />
-                                </>
-                              ) : (
-                                <input type="number" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} placeholder="Price ₹" className="w-[100px] px-3 py-2 rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-gray-900 dark:text-white text-sm" />
-                              )}
-                            </div>
-
-                            <div className="flex gap-2">
-                              <button onClick={handleSaveEdit} disabled={savingEdit} className="bg-green-600 hover:bg-green-700 text-white px-4 py-1.5 rounded-xl text-sm font-bold disabled:opacity-50">
-                                {savingEdit ? 'Saving...' : 'Save'}
-                              </button>
-                              <button onClick={cancelEdit} className="bg-gray-200 dark:bg-slate-700 hover:bg-gray-300 dark:hover:bg-slate-600 text-gray-700 dark:text-gray-300 px-4 py-1.5 rounded-xl text-sm font-bold">
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div
-                            className="p-3 flex justify-between items-center hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                            onClick={() => startEditItem(item)}
-                          >
-                            <div>
-                              <div className="font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                                {item.name}
-                                {item.category && <span className="bg-gray-100 dark:bg-slate-700 text-gray-500 dark:text-gray-400 text-xs px-2 py-0.5 rounded-full">{item.category}</span>}
-                                {item.is_recommended && <Star size={14} className="fill-yellow-400 text-yellow-400" />}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-4">
-                              <button
-                                onClick={(e) => { e.stopPropagation(); handleToggleRecommended(item); }}
-                                className={`p-1 rounded transition-colors ${item.is_recommended ? 'text-yellow-400 bg-yellow-400/10' : 'text-gray-400 hover:text-yellow-400'}`}
-                                title={item.is_recommended ? "Recommended Item" : "Mark as Recommended"}
-                              >
-                                <Star size={18} className={item.is_recommended ? "fill-yellow-400" : ""} />
-                              </button>
-                              {(item.small_price != null || item.medium_price != null || item.large_price != null || item.xl_price != null) ? (
-                                <span className="font-bold text-green-600 text-sm">
-                                  {item.small_price != null && `S:₹${item.small_price}`}
-                                  {item.small_price != null && (item.medium_price != null || item.large_price != null || item.xl_price != null) && ' | '}
-                                  {item.medium_price != null && `M:₹${item.medium_price}`}
-                                  {item.medium_price != null && (item.large_price != null || item.xl_price != null) && ' | '}
-                                  {item.large_price != null && `L:₹${item.large_price}`}
-                                  {item.large_price != null && item.xl_price != null && ' | '}
-                                  {item.xl_price != null && `XL:₹${item.xl_price}`}
-                                </span>
-                              ) : (
-                                <span className="font-bold text-green-600">₹{item.price}</span>
-                              )}
-                              <button
-                                onClick={(e) => { e.stopPropagation(); handleDeleteMenuItem(item.id); }}
-                                className="text-red-500 hover:text-red-700 p-1 rounded hover:bg-red-50 dark:hover:bg-red-900/20"
-                                title="Delete Item"
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
+            ) : (
+              <div className="item" key={item.id}>
+                <div><b>{item.name}</b> {item.is_recommended && <span className="rate" title="Stall’s pick"><Star aria-label="Stall’s pick" /></span>}<br /><span className="soft">{item.category ? `${item.category}, ` : ''}{priceText(item)}</span></div>
+                <span style={{ textAlign: 'right' }}>
+                  <button type="button" className="plain" onClick={() => handleToggleRecommended(item)}>{item.is_recommended ? 'Unpick' : 'Make pick'}</button>
+                  <button type="button" className="plain" onClick={() => startEditItem(item)} aria-label={`Edit ${item.name}`}>Edit</button>
+                  <button type="button" className="plain" onClick={() => handleDeleteMenuItem(item.id)} aria-label={`Delete ${item.name}`}>Delete</button>
+                </span>
               </div>
-            </div>
+            ))}
           </div>
-        </div>
+        </Modal>
       )}
-      {/* Live Status Modal */}
-      {isStatusModalOpen && statusVendor && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-sm border border-gray-200 dark:border-slate-700">
-            <div className="p-5 border-b border-gray-100 dark:border-slate-800 flex justify-between items-center">
-              <div>
-                <h2 className="text-lg font-bold text-gray-900 dark:text-white">Live Status</h2>
-                <p className="text-sm text-gray-500 dark:text-gray-400">{statusVendor.name}</p>
-              </div>
-              <button onClick={() => setIsStatusModalOpen(false)} className="text-gray-500 hover:text-gray-700 dark:text-gray-400"><X size={20} /></button>
-            </div>
-            <div className="p-5 space-y-6">
-              {/* Accepting Orders Toggle */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-bold text-gray-700 dark:text-gray-300">Accepting Orders</span>
-                  <motion.button
-                    className={`w-14 h-7 rounded-full p-1 flex items-center ${statusVendor.is_accepting_orders !== false ? 'bg-green-500 justify-end' : 'bg-red-500 justify-start'}`}
-                    onClick={async () => {
-                      const newVal = statusVendor.is_accepting_orders === false;
-                      await api.admin.vendors.update(statusVendor.id, { is_accepting_orders: newVal } as any);
-                      setStatusVendor({ ...statusVendor, is_accepting_orders: newVal });
-                      setVendors(prev => prev.map(v => v.id === statusVendor.id ? { ...v, is_accepting_orders: newVal } : v));
-                    }}
-                    layout
-                  >
-                    <motion.div className="w-5 h-5 bg-white rounded-full shadow-md" layout transition={{ type: 'spring', stiffness: 500, damping: 30 }} />
-                  </motion.button>
-                </div>
-                <p className={`text-xs ${statusVendor.is_accepting_orders !== false ? 'text-green-600' : 'text-red-500'}`}>
-                  {statusVendor.is_accepting_orders !== false ? 'Vendor is open and accepting orders' : 'Vendor is temporarily closed (stays until you change it)'}
-                </p>
-              </div>
 
-              {/* Traffic Level Segmented Control */}
-              <div>
-                <span className="text-sm font-bold text-gray-700 dark:text-gray-300 block mb-3">Traffic Level</span>
-                <div className="grid grid-cols-4 gap-2">
-                  {(['low', 'moderate', 'high', 'very_busy'] as TrafficLevel[]).map(level => {
-                    const cfg = TRAFFIC_CONFIG[level];
-                    const isActive = statusVendor.traffic_level === level &&
-                      (!statusVendor.traffic_level_expires_at || new Date(statusVendor.traffic_level_expires_at) > new Date());
-                    return (
-                      <button
-                        key={level}
-                        onClick={async () => {
-                          const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
-                          await api.admin.vendors.update(statusVendor.id, { traffic_level: level, traffic_level_expires_at: expiresAt } as any);
-                          setStatusVendor({ ...statusVendor, traffic_level: level, traffic_level_expires_at: expiresAt });
-                          setVendors(prev => prev.map(v => v.id === statusVendor.id ? { ...v, traffic_level: level, traffic_level_expires_at: expiresAt } : v));
-                        }}
-                        className={`py-2 px-1 rounded-xl text-xs font-bold transition-all border-2 ${
-                          isActive
-                            ? `${cfg.badgeBg} border-current shadow-sm`
-                            : 'bg-gray-50 dark:bg-slate-800 border-transparent text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        <span className={`inline-block w-2 h-2 rounded-full ${cfg.dotClass} mb-1`} />
-                        <br />
-                        {cfg.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-xs text-gray-400 mt-2">Traffic level auto-resets to baseline after 2 hours</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmationModal
+        isOpen={!!deleteId}
+        onClose={() => setDeleteId(null)}
+        onConfirm={executeDelete}
+        title="Delete this vendor?"
+        message="The stall is removed from the app for everyone. You can’t undo it. To hide it for a while, untick “Listed” instead."
+        confirmText="Delete vendor"
+      />
     </>
   );
 };

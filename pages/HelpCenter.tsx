@@ -1,49 +1,22 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, HelpCircle } from 'lucide-react';
+import { Reading } from '../components/Band';
+import { useHelpChat } from '../components/MegaFooter';
 import { usePageMeta } from '../hooks/usePageMeta';
 
 const HelpCenter: React.FC = () => {
-    usePageMeta({
-        title: 'Help Center — Food-Hunt',
-        description: 'Get help with Food-Hunt. Find FAQs, guides, and contact our support team.',
-        canonicalPath: '/help',
-    });
-    return (
-        <div className="min-h-screen bg-gray-50 dark:bg-slate-950">
-            <div className="max-w-4xl mx-auto px-4 py-16">
-                <div className="text-center py-20">
-                    <div className="w-24 h-24 mx-auto mb-8 rounded-3xl bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center">
-                        <HelpCircle size={48} className="text-primary-500" />
-                    </div>
-
-                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 text-sm font-semibold mb-6">
-                        <Sparkles size={16} />
-                        <span>Work in Progress</span>
-                    </div>
-
-                    <h1 className="text-4xl font-extrabold text-gray-900 dark:text-white mb-4">
-                        Help <span className="text-primary-600">Center</span>
-                    </h1>
-
-                    <p className="text-xl text-gray-600 dark:text-gray-300 max-w-xl mx-auto mb-8">
-                        We're working on something exciting! This page is currently under construction.
-                    </p>
-
-                    <p className="text-gray-500 dark:text-gray-400 max-w-md mx-auto">
-                        Need help? Contact us through our social media channels or check back soon for FAQs and guides.
-                    </p>
-
-                    <Link
-                        to="/"
-                        className="inline-flex items-center justify-center gap-2 mt-10 px-8 py-3 rounded-full bg-primary-600 text-white font-bold hover:bg-primary-700 transition-colors"
-                    >
-                        Go Back Home
-                    </Link>
-                </div>
-            </div>
-        </div>
-    );
+  usePageMeta({
+    title: 'Help Center — Food-Hunt',
+    description: 'Get help with Food-Hunt. Find FAQs, guides, and contact our support team.',
+    canonicalPath: '/help',
+  });
+  const help = useHelpChat();
+  return (
+    <Reading title="Need a hand?">
+      <p>Most answers are in the <Link to="/faq">FAQs</Link>. If yours isn’t, chat with us or email <a href="mailto:foodhunt101lpu@gmail.com">foodhunt101lpu@gmail.com</a>.</p>
+      <p><button className="btn" onClick={help}>Chat with the team</button></p>
+    </Reading>
+  );
 };
 
 export default HelpCenter;

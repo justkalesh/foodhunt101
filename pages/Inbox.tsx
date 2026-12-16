@@ -3,13 +3,16 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/mockDatabase';
 import { Message, Conversation, Vendor, MealSplit } from '../types';
-import { Send, Search, MoreVertical, ArrowLeft, Trash2, X, CheckSquare, Square, ChevronDown } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, ChevronLeft, Send } from 'lucide-react';
 import ConfirmationModal from '../components/ConfirmationModal';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { supabase } from '../services/supabase';
 import { PageLoading } from '../components/ui/LoadingSpinner';
 import { VerifiedBadge } from '../components/AadhaarVerification';
 import { usePageMeta } from '../hooks/usePageMeta';
+import { clock, nearDay } from '../utils/format';
+import { notify } from '../utils/notify';
 
 // ==========================================
 // SQL REQUIREMENTS FOR REALTIME CHAT
@@ -36,6 +39,16 @@ import { usePageMeta } from '../hooks/usePageMeta';
 //    );
 // ==========================================
 
+/** Mentions are stored as @[Name](id:…) and #[Dish](split:…). Show just the name in previews. */
+const plain = (text: string) => text.replace(/([@#])\[(.*?)\]\((?:id|split):.*?\)/g, '$1$2');
+
+const Pic: React.FC<{ url?: string; initial: string }> = ({ url, initial }) => {
+    const [broken, setBroken] = useState(false);
+    return url && !broken
+        ? <img className="pic" src={url} alt="" width={44} height={44} onError={() => setBroken(true)} />
+        : <span className="pic" aria-hidden="true">{initial}</span>;
+};
+
 const Inbox: React.FC = () => {
     usePageMeta({
         title: 'Inbox — Food-Hunt',
@@ -46,6 +59,7 @@ const Inbox: React.FC = () => {
     const { user, isEmailVerified } = useAuth();
     const { permissionStatus, requestPermission } = usePushNotifications();
     const navigate = useNavigate();
+    const queryClient = useQueryClient();
     const location = useLocation();
 
     // -- State --
@@ -57,7 +71,6 @@ const Inbox: React.FC = () => {
     const [searchQuery, setSearchQuery] = useState('');
     const [fetchedUsers, setFetchedUsers] = useState<Record<string, { name: string, email: string }>>({});
     const [verifiedUsers, setVerifiedUsers] = useState<Set<string>>(new Set());
-    const [showSidebarMenu, setShowSidebarMenu] = useState(false);
 
     // Selection Mode
     const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -89,14 +102,10 @@ const Inbox: React.FC = () => {
     const [splitMentionQuery, setSplitMentionQuery] = useState<string | null>(null);
     const [splitMentionCursorPos, setSplitMentionCursorPos] = useState<number | null>(null);
 
-    // Toast Notification
-    const [toast, setToast] = useState<{ message: string; type: 'error' | 'success' | 'info' } | null>(null);
-
     // Refs
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
-    const sidebarMenuRef = useRef<HTMLDivElement>(null);
     const lastMessageRef = useRef<string | null>(null);
     const splitsLoadedRef = useRef(false);
 
@@ -213,8 +222,8 @@ const Inbox: React.FC = () => {
         // 1. Initial Fetch
         fetchChatMessages(activeChatId);
 
-        // 2. Mark Read
-        api.messages.markAsRead(activeChatId, user.id);
+        // 2. Mark Read, then refresh the badge in the menu
+        api.messages.markAsRead(activeChatId, user.id).then(() => queryClient.invalidateQueries({ queryKey: ['unread'] }));
 
         // 3. Subscribe
         // Use a unique channel name per active chat to avoid mixing listeners!
@@ -320,8 +329,7 @@ const Inbox: React.FC = () => {
         } else {
             // Remove optimistic message on failure
             setActiveMessages(prev => prev.filter(m => m.id !== optimisticMsg.id));
-            setToast({ message: 'Failed to send message. Please try again.', type: 'error' });
-            setTimeout(() => setToast(null), 3000);
+            notify.bad('Failed to send message. Please try again.');
             setInputText(textToSend); // Restore if failed
         }
     };
@@ -341,8 +349,7 @@ const Inbox: React.FC = () => {
                     [targetUser.id]: { name: targetUser.name, email: targetUser.email }
                 }));
             } else {
-                setToast({ message: 'User not found. Please check the email or ID.', type: 'error' });
-                setTimeout(() => setToast(null), 3000);
+                notify.bad('User not found. Please check the email or ID.');
             }
         }
     };
@@ -382,7 +389,7 @@ const Inbox: React.FC = () => {
         };
     };
 
-    const renderMessageContent = (content: string, isMe: boolean) => {
+    const renderMessageContent = (content: string) => {
         // Parser for @[Name](id:ID) vendor mentions and #[Name](split:ID) split mentions
         const parts: (string | React.ReactNode)[] = [];
         const regex = /(@\[(.*?)\]\(id:(.*?)\))|(#\[(.*?)\]\(split:(.*?)\))/g;
@@ -399,7 +406,6 @@ const Inbox: React.FC = () => {
                     <Link
                         key={`v-${match.index}`}
                         to={`/vendors/${match[3]}`}
-                        className={`font-bold hover:underline ${isMe ? 'text-white' : 'text-primary-600'}`}
                     >
                         @{match[2]}
                     </Link>
@@ -412,9 +418,8 @@ const Inbox: React.FC = () => {
                     <Link
                         key={`s-${match.index}`}
                         to={`/splits?search=${splitCode}`}
-                        className={`font-bold hover:underline ${isMe ? 'text-yellow-200' : 'text-secondary-600'}`}
                     >
-                        🍽️ #{match[5]}
+                        #{match[5]}
                     </Link>
                 );
             }
@@ -508,7 +513,6 @@ const Inbox: React.FC = () => {
     const toggleSelectionMode = () => {
         setIsSelectionMode(!isSelectionMode);
         setSelectedChats(new Set());
-        setShowSidebarMenu(false);
     };
 
     const toggleChatSelection = (convId: string) => {
@@ -518,15 +522,17 @@ const Inbox: React.FC = () => {
         setSelectedChats(newSet);
     };
 
-    const performDeleteSelected = async () => {
+    const performDelete = async (ids: Set<string>) => {
         if (!user) return;
-        for (const convId of selectedChats) {
-            await api.messages.deleteConversation(user.id, convId);
+        for (const convId of ids) {
+            const res = await api.messages.deleteConversation(convId);
+            if (!res.success) notify.bad(res.message);
         }
         setIsSelectionMode(false);
         setSelectedChats(new Set());
         fetchInbox();
-        if (activeChatId && selectedChats.has(activeChatId)) setActiveChatId(null);
+        if (activeChatId && ids.has(activeChatId)) setActiveChatId(null);
+        queryClient.invalidateQueries({ queryKey: ['unread'] });
     };
 
     const performClearInbox = async () => {
@@ -534,10 +540,37 @@ const Inbox: React.FC = () => {
         await api.messages.clearAll(user.id);
         fetchInbox();
         setActiveChatId(null);
+        queryClient.invalidateQueries({ queryKey: ['unread'] });
+    };
+
+    const askToDelete = (ids: Set<string>, message: string) => setConfirmModal({
+        isOpen: true,
+        title: ids.size === 1 ? 'Delete this chat?' : `Delete ${ids.size} chats?`,
+        message,
+        action: () => performDelete(ids),
+        isDestructive: true
+    });
+
+    const answerRequest = async (msg: Message, status: 'accepted' | 'rejected') => {
+        try {
+            const res = await api.splits.respondToRequest(msg.request_id!, status);
+            if (!res.success) { notify.bad(res.message); return; }
+            if (status === 'accepted') {
+                notify.ok('They’re in your split.');
+                fetchChatMessages(activeChatId!);
+            } else {
+                notify.ok('Request declined. The chat was removed.');
+                setActiveChatId(null);
+                setActiveMessages([]);
+            }
+            fetchInbox();
+        } catch (err: any) {
+            notify.bad(err.message);
+        }
     };
 
     // --- Render ---
-    if (loading) return <PageLoading message="Loading inbox..." />;
+    if (loading) return <PageLoading message="Opening your inbox…" />;
 
     const activeConversation = conversations.find(c => c.id === activeChatId);
     let displayInfo = activeConversation ? getConversationInfo(activeConversation) : null;
@@ -557,305 +590,144 @@ const Inbox: React.FC = () => {
         }
     }
 
-    return (
-        <div className="max-w-7xl mx-auto px-4 py-6">
-            <div className="h-[80vh] bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 shadow-2xl overflow-hidden flex">
-                {/* Sidebar */}
-                <div className={`${activeChatId ? 'hidden md:flex' : 'flex'} w-full md:w-1/3 flex-col border-r border-gray-100 dark:border-slate-800 bg-white dark:bg-slate-900`}>
+    const info = displayInfo as { name: string; email: string; initial: string; avatar?: string; id: string } | null;
 
-                    {permissionStatus !== 'granted' && (
-                        <div className="bg-primary-600 text-white p-3 text-xs flex justify-between items-center">
-                            <span>Turn on notifications to get notified about new messages.</span>
-                            <button onClick={requestPermission} className="bg-white text-primary-600 px-3 py-1 rounded-full font-bold hover:bg-gray-100">Enable</button>
+    return (
+        <div className="chat" data-open={!!activeChatId}>
+            <div className="people">
+                <header>
+                    {isSelectionMode ? (
+                        <div className="row">
+                            <h1 className="small">{selectedChats.size} selected</h1>
+                            <span>
+                                {selectedChats.size > 0 && <><button className="plain" onClick={() => askToDelete(selectedChats, 'They’re deleted for both of you. You can’t undo it.')}>Delete</button>{' '}</>}
+                                <button className="plain" onClick={toggleSelectionMode}>Cancel</button>
+                            </span>
+                        </div>
+                    ) : (
+                        <div className="row">
+                            <h1 className="mid">Inbox</h1>
+                            {conversations.length > 0 && (
+                                <span>
+                                    <button className="plain" onClick={toggleSelectionMode}>Select</button>{' '}
+                                    <button className="plain" onClick={() => setConfirmModal({
+                                        isOpen: true,
+                                        title: 'Clear your whole inbox?',
+                                        message: 'Every chat is deleted, for the other person too. You can’t undo it.',
+                                        action: performClearInbox,
+                                        isDestructive: true
+                                    })}>Clear all</button>
+                                </span>
+                            )}
                         </div>
                     )}
-
-                    {/* Header */}
-                    <div className="p-4 flex justify-between items-center border-b border-gray-100 dark:border-slate-800 h-[72px] bg-white dark:bg-slate-900">
-                        {isSelectionMode ? (
-                            <div className="flex items-center justify-between w-full">
-                                <div className="flex items-center gap-2">
-                                    <button onClick={() => setIsSelectionMode(false)}><X size={20} /></button>
-                                    <span className="font-bold">{selectedChats.size} Selected</span>
-                                </div>
-                                {selectedChats.size > 0 && (
-                                    <button onClick={() => setConfirmModal({
-                                        isOpen: true,
-                                        title: 'Delete Conversations',
-                                        message: `Delete ${selectedChats.size} conversation(s)?`,
-                                        action: performDeleteSelected,
-                                        isDestructive: true
-                                    })} className="text-red-500"><Trash2 size={20} /></button>
-                                )}
-                            </div>
-                        ) : (
-                            <>
-                                <h1 className="text-xl font-extrabold text-gray-900 dark:text-white">Foodies</h1>
-                                <div className="relative" ref={sidebarMenuRef}>
-                                    <button onClick={() => setShowSidebarMenu(!showSidebarMenu)} className="p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full">
-                                        <MoreVertical size={20} />
-                                    </button>
-                                    {showSidebarMenu && (
-                                        <div className="absolute right-0 top-10 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-xl border z-50 py-1">
-                                            <button onClick={toggleSelectionMode} className="w-full text-left px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700">Select Chat</button>
-                                            <button onClick={() => setConfirmModal({
-                                                isOpen: true,
-                                                title: 'Clear Inbox',
-                                                message: "Delete ALL conversations?",
-                                                action: performClearInbox,
-                                                isDestructive: true
-                                            })} className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-gray-100 dark:hover:bg-gray-700">Clear Inbox</button>
-                                        </div>
-                                    )}
-                                </div>
-                            </>
-                        )}
+                    {permissionStatus === 'default' && (
+                        <p className="nudge">Get a ping when a message arrives. <button onClick={requestPermission}>Turn on notifications</button></p>
+                    )}
+                    <div className="field">
+                        <label htmlFor="who">Find someone by email or ID</label>
+                        <input id="who" type="search" autoComplete="off" placeholder="Type it, then press Enter" value={searchQuery} disabled={isSelectionMode}
+                            onChange={e => setSearchQuery(e.target.value)} onKeyDown={handleSearchKeyDown} />
                     </div>
+                </header>
 
-                    {/* Search */}
-                    <div className="p-3">
-                        <div className="relative">
-                            <input
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                onKeyDown={handleSearchKeyDown}
-                                placeholder="Search user..."
-                                className="w-full bg-gray-100 dark:bg-gray-800 rounded-lg pl-10 pr-4 py-2 text-sm focus:ring-2 focus:ring-primary-500"
-                                disabled={isSelectionMode}
-                            />
-                            <Search className="absolute left-3 top-2.5 text-gray-500" size={16} />
-                        </div>
-                    </div>
-
-                    {/* List */}
-                    <div className="flex-1 overflow-y-auto custom-scrollbar">
-                        {conversations.map(conv => {
-                            const info = getConversationInfo(conv);
-                            const isSelected = selectedChats.has(conv.id);
-                            const unread = conv.unread_counts?.[user?.id || ''] || 0;
-
-                            return (
-                                <div
-                                    key={conv.id}
-                                    onClick={() => isSelectionMode ? toggleChatSelection(conv.id) : activeChatId !== conv.id && (setActiveChatId(conv.id), setActiveMessages([]))}
-                                    className={`flex items-center gap-3 p-4 cursor-pointer transition-colors border-b border-gray-50 dark:border-slate-800 ${activeChatId === conv.id && !isSelectionMode
-                                        ? 'bg-primary-50 dark:bg-primary-900/10 border-l-4 border-l-primary-500'
-                                        : 'hover:bg-gray-50 dark:hover:bg-slate-800/50 border-l-4 border-l-transparent'
-                                        }`}
-                                >
-                                    {isSelectionMode && (
-                                        <div className="text-primary-600">{isSelected ? <CheckSquare size={20} /> : <Square size={20} />}</div>
-                                    )}
-                                    <div className="relative w-12 h-12 flex-shrink-0">
-                                        {info.avatar ? (
-                                            <img src={info.avatar} alt={`${info.name}'s avatar`} className="w-12 h-12 rounded-full object-cover" />
-                                        ) : (
-                                            <div className="w-12 h-12 rounded-full bg-primary-100 dark:bg-primary-900 flex items-center justify-center font-bold text-primary-700 dark:text-primary-300">
-                                                {info.initial}
-                                            </div>
-                                        )}
-                                        {unread > 0 && activeChatId !== conv.id && (
-                                            <span className="absolute top-0 right-0 bg-primary-600 rounded-full w-3 h-3 border-2 border-white"></span>
-                                        )}
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <div className="flex justify-between items-baseline">
-                                            <h3 className="font-medium truncate flex items-center gap-1">
-                                                {info.name}
-                                                {verifiedUsers.has(info.id) && <VerifiedBadge size={13} />}
-                                            </h3>
-                                            <span className="text-xs text-gray-500">{conv.last_message ? new Date(conv.last_message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
-                                        </div>
-                                        <p className="text-sm text-gray-500 truncate">{conv.last_message?.content || 'No messages'}</p>
-                                    </div>
-                                </div>
-                            );
-                        })}
-                        {conversations.length === 0 && <div className="p-8 text-center text-gray-500">No chats yet.</div>}
-                    </div>
-                </div>
-
-                {/* Chat Area */}
-                {activeChatId ? (
-                    <div className="flex-1 flex flex-col bg-gray-50 dark:bg-slate-950 relative">
-                        {/* Glassmorphism Header */}
-                        <div className="p-4 backdrop-blur-md bg-white/80 dark:bg-slate-900/80 flex items-center justify-between border-b border-gray-100 dark:border-slate-800 z-20">
-                            <div className="flex items-center gap-3">
-                                <button onClick={() => setActiveChatId(null)} className="md:hidden text-gray-500"><ArrowLeft size={24} /></button>
-                                <Link to={`/profile/${displayInfo?.id}`} className="flex items-center gap-3 hover:opacity-80">
-                                    <div className="w-10 h-10 rounded-full bg-gray-200 overflow-hidden">
-                                        {displayInfo?.avatar ? <img src={displayInfo.avatar} className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center font-bold bg-primary-100 text-primary-600">{displayInfo?.initial}</div>}
-                                    </div>
-                                    <div>
-                                        <h2 className="font-bold flex items-center gap-1">
-                                            {displayInfo?.name}
-                                            {displayInfo?.id && verifiedUsers.has(displayInfo.id) && <VerifiedBadge size={14} />}
-                                        </h2>
-                                        <span className="text-xs text-gray-500">View Profile</span>
-                                    </div>
-                                </Link>
-                            </div>
-                        </div>
-
-                        {/* Messages */}
-                        <div
-                            className="flex-1 overflow-y-auto p-4 space-y-2 z-10 custom-scrollbar scroll-smooth"
-                            onScroll={handleScroll}
-                            ref={scrollContainerRef}
+                {conversations.map(conv => {
+                    const person = getConversationInfo(conv) as { name: string; initial: string; avatar?: string; id: string };
+                    const unread = conv.unread_counts?.[user?.id || ''] || 0;
+                    return (
+                        <button
+                            key={conv.id}
+                            className="who pics"
+                            aria-current={isSelectionMode ? undefined : activeChatId === conv.id}
+                            aria-pressed={isSelectionMode ? selectedChats.has(conv.id) : undefined}
+                            onClick={() => {
+                                if (isSelectionMode) toggleChatSelection(conv.id);
+                                else if (activeChatId !== conv.id) { setActiveChatId(conv.id); setActiveMessages([]); }
+                            }}
                         >
+                            {isSelectionMode ? <input type="checkbox" readOnly tabIndex={-1} aria-hidden="true" checked={selectedChats.has(conv.id)} style={{ pointerEvents: 'none', alignSelf: 'center' }} /> : <Pic url={person.avatar} initial={person.initial} />}
+                            <span style={{ minWidth: 0 }}>
+                                <b className="cut" style={{ display: 'block' }}>{person.name} {verifiedUsers.has(person.id) && <VerifiedBadge size={16} />}</b>
+                                <small className="cut" style={{ display: 'block' }}>{conv.last_message?.content ? plain(conv.last_message.content) : 'No messages yet'}</small>
+                            </span>
+                            {unread > 0 && activeChatId !== conv.id
+                                ? <em>{unread}<span className="vh"> unread</span></em>
+                                : <span className="when">{conv.last_message ? (nearDay(conv.last_message.created_at) === 'Today' ? clock(conv.last_message.created_at) : new Date(conv.last_message.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })) : ''}</span>}
+                        </button>
+                    );
+                })}
+                {conversations.length === 0 && <p className="soft" style={{ padding: '8px 20px' }}>No chats yet. Join a split to start one.</p>}
+            </div>
+
+            <section className="thread" aria-label="Conversation">
+                {activeChatId ? (
+                    <>
+                        <header>
+                            <button className="iconbtn backbtn" onClick={() => setActiveChatId(null)} aria-label="Back to all chats"><ChevronLeft /></button>
+                            <Pic key={info?.id} url={info?.avatar} initial={info?.initial || '?'} />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                                <h2 className="small cut"><Link to={`/profile/${info?.id}`}>{info?.name}</Link> {info && verifiedUsers.has(info.id) && <VerifiedBadge size={18} />}</h2>
+                            </div>
+                            {activeConversation && <button className="plain" onClick={() => askToDelete(new Set([activeChatId]), 'It’s deleted for both of you. You can’t undo it.')}>Delete chat</button>}
+                        </header>
+
+                        <div className="msgs" onScroll={handleScroll} ref={scrollContainerRef} aria-live="polite">
                             {activeMessages.map((msg, idx) => {
                                 const isMe = msg.sender_id === user?.id;
-                                const showDateSep = idx === 0 || new Date(msg.created_at).toDateString() !== new Date(activeMessages[idx - 1].created_at).toDateString();
-
+                                const newDay = idx === 0 || new Date(msg.created_at).toDateString() !== new Date(activeMessages[idx - 1].created_at).toDateString();
+                                const pending = msg.request_id && !isMe && msg.request_status === 'pending';
+                                const expired = !!msg.split_time && new Date(msg.split_time) < new Date();
                                 return (
                                     <React.Fragment key={msg.id}>
-                                        {showDateSep && (
-                                            <div className="flex justify-center my-4">
-                                                <span className="bg-gray-200 dark:bg-gray-700 text-xs px-3 py-1 rounded-full">{new Date(msg.created_at).toLocaleDateString()}</span>
+                                        {newDay && <p className="day">{new Date(msg.created_at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>}
+                                        {pending && !expired ? (
+                                            <div className="ask">
+                                                <p>{renderMessageContent(msg.content)}</p>
+                                                <div className="chips">
+                                                    <button onClick={() => answerRequest(msg, 'accepted')}>Accept</button>
+                                                    <button onClick={() => answerRequest(msg, 'rejected')}>Decline</button>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div className={`msg ${isMe ? 'me' : ''}`}>
+                                                <span style={{ whiteSpace: 'pre-wrap' }}>{renderMessageContent(msg.content)}</span>
+                                                <time dateTime={msg.created_at}>{clock(msg.created_at)}{pending && expired ? '. This split has passed.' : ''}</time>
                                             </div>
                                         )}
-                                        <div className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
-                                            <div className={`max-w-[70%] rounded-2xl px-4 py-2.5 shadow-md text-sm ${isMe
-                                                ? 'bg-gradient-to-r from-primary-600 to-orange-500 text-white rounded-tr-none'
-                                                : 'bg-gray-100 dark:bg-slate-800 text-gray-900 dark:text-gray-100 rounded-tl-none'
-                                                }`}>
-                                                <div className="break-words">{renderMessageContent(msg.content, isMe)}</div>
-                                                {/* Request Buttons - only show if pending AND split hasn't expired */}
-                                                {msg.request_id && !isMe && msg.request_status === 'pending' && !(msg.split_time && new Date(msg.split_time) < new Date()) && (
-                                                    <div className="mt-2 pt-2 border-t flex gap-2">
-                                                        <button onClick={async () => {
-                                                            try {
-                                                                const res = await api.splits.respondToRequest(msg.request_id!, 'accepted');
-                                                                if (res.success) {
-                                                                    setToast({ message: 'Request accepted! 🎉', type: 'success' });
-                                                                    setTimeout(() => setToast(null), 3000);
-                                                                    fetchChatMessages(activeChatId!);
-                                                                    fetchInbox();
-                                                                } else {
-                                                                    console.error('Accept failed:', res.message);
-                                                                    setToast({ message: res.message || 'Failed to accept', type: 'error' });
-                                                                    setTimeout(() => setToast(null), 3000);
-                                                                }
-                                                            } catch (err: any) {
-                                                                console.error('Accept error:', err);
-                                                                setToast({ message: err.message || 'Something went wrong', type: 'error' });
-                                                                setTimeout(() => setToast(null), 3000);
-                                                            }
-                                                        }} className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded text-xs font-medium transition-colors">Accept</button>
-                                                        <button onClick={async () => {
-                                                            try {
-                                                                const res = await api.splits.respondToRequest(msg.request_id!, 'rejected');
-                                                                if (res.success) {
-                                                                    setToast({ message: 'Request declined. Chat removed.', type: 'info' });
-                                                                    setTimeout(() => setToast(null), 3000);
-                                                                    // Chat is deleted, go back to inbox
-                                                                    setActiveChatId(null);
-                                                                    setActiveMessages([]);
-                                                                    fetchInbox();
-                                                                } else {
-                                                                    console.error('Reject failed:', res.message);
-                                                                    setToast({ message: res.message || 'Failed to decline', type: 'error' });
-                                                                    setTimeout(() => setToast(null), 3000);
-                                                                }
-                                                            } catch (err: any) {
-                                                                console.error('Reject error:', err);
-                                                                setToast({ message: err.message || 'Something went wrong', type: 'error' });
-                                                                setTimeout(() => setToast(null), 3000);
-                                                            }
-                                                        }} className="bg-gray-200 hover:bg-gray-300 text-gray-800 px-3 py-1 rounded text-xs font-medium transition-colors">Decline</button>
-                                                    </div>
-                                                )}
-                                                {/* Show expired label if split time passed */}
-                                                {msg.request_id && !isMe && msg.request_status === 'pending' && msg.split_time && new Date(msg.split_time) < new Date() && (
-                                                    <div className="mt-2 pt-2 border-t">
-                                                        <span className="text-xs text-gray-400 italic">Split expired</span>
-                                                    </div>
-                                                )}
-                                                <div className={`text-[10px] mt-1 text-right ${isMe ? 'text-primary-100' : 'text-gray-400'}`}>{new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
-                                            </div>
-                                        </div>
                                     </React.Fragment>
                                 );
                             })}
                             <div ref={messagesEndRef} />
-                            {showScrollBottom && (
-                                <button onClick={scrollToBottom} className="absolute bottom-20 right-6 bg-white p-2 rounded-full shadow-lg text-primary-600 animate-bounce"><ChevronDown size={24} /></button>
-                            )}
                         </div>
+                        {showScrollBottom && <button className="iconbtn todown" onClick={scrollToBottom} aria-label="Go to the newest message"><ChevronDown /></button>}
 
-                        {/* Floating Input Bar */}
-                        <div className="p-4 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md flex items-center gap-3 z-10 border-t border-gray-100 dark:border-slate-800 relative">
-                            {/* Vendor Mention Popup */}
-                            {mentionQuery && filteredVendors.length > 0 && (
-                                <div className="absolute bottom-full left-4 mb-2 w-72 bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-gray-100 dark:border-slate-700 overflow-hidden z-50">
-                                    <div className="px-3 py-1.5 text-[10px] font-bold text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-slate-700/50">Vendors</div>
-                                    {filteredVendors.map(v => (
-                                        <button key={v.id} onClick={() => insertMention(v)} className="w-full text-left px-4 py-3 hover:bg-gray-50 dark:hover:bg-slate-700 text-sm font-medium text-gray-900 dark:text-white transition-colors">@{v.name}</button>
-                                    ))}
-                                </div>
-                            )}
-                            {/* Split Mention Popup */}
-                            {splitMentionQuery !== null && filteredSplits.length > 0 && (
-                                <div className="absolute bottom-full left-4 mb-2 w-72 bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-gray-100 dark:border-slate-700 overflow-hidden z-50">
-                                    <div className="px-3 py-1.5 text-[10px] font-bold text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-slate-700/50">Meal Splits</div>
-                                    {filteredSplits.map(s => (
-                                        <button key={s.id} onClick={() => insertSplitMention(s)} className="w-full text-left px-4 py-3 hover:bg-gray-50 dark:hover:bg-slate-700 text-sm text-gray-900 dark:text-white transition-colors">
-                                            <span className="font-medium">🍽️ {s.dish_name}</span>
-                                            <span className="text-xs text-gray-400 ml-2">@ {s.vendor_name} · #{s.id.slice(-6).toUpperCase()}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                            <form onSubmit={handleSendMessage} className="flex-1 flex items-center gap-3">
-                                <input
-                                    ref={inputRef}
-                                    value={inputText}
-                                    onChange={handleInputChange}
-                                    placeholder={isEmailVerified ? "Type a message..." : "Please verify your email to send messages."}
-                                    disabled={!isEmailVerified}
-                                    className="flex-1 bg-gray-100 dark:bg-slate-800 rounded-full px-6 py-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 border border-transparent focus:border-primary-500 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                                />
-                                <button type="submit" disabled={!inputText.trim() || !isEmailVerified} className={`w-12 h-12 rounded-full flex items-center justify-center transition-all shadow-lg ${inputText.trim() && isEmailVerified
-                                    ? 'bg-gradient-to-r from-primary-600 to-orange-500 text-white hover:shadow-primary-500/30 hover:scale-105'
-                                    : 'bg-gray-100 dark:bg-slate-800 text-gray-400 dark:text-gray-500'
-                                    }`}>
-                                    <Send size={20} />
-                                </button>
+                        <div>
+                            <div className="chips at">
+                                {mentionQuery && filteredVendors.map(v => <button key={v.id} type="button" onClick={() => insertMention(v)}>@{v.name}</button>)}
+                                {splitMentionQuery !== null && filteredSplits.map(x => <button key={x.id} type="button" onClick={() => insertSplitMention(x)}>#{x.dish_name}, {x.vendor_name}</button>)}
+                            </div>
+                            <form className="send" onSubmit={handleSendMessage}>
+                                <label className="vh" htmlFor="message">Message {info?.name}. Type @ to mention a stall or # to mention a split.</label>
+                                <input id="message" className="box" ref={inputRef} autoComplete="off" value={inputText} onChange={handleInputChange} disabled={!isEmailVerified}
+                                    placeholder={isEmailVerified ? 'Message, @stall or #split' : 'Verify your email to send messages'} />
+                                <button className="btn" aria-label="Send" disabled={!inputText.trim() || !isEmailVerified}><Send /></button>
                             </form>
                         </div>
-                    </div>
+                    </>
                 ) : (
-                    <div className="hidden md:flex flex-1 flex-col items-center justify-center bg-gray-50 dark:bg-slate-950 text-center p-10">
-                        <div className="w-24 h-24 bg-gradient-to-br from-primary-500 to-orange-500 rounded-2xl flex items-center justify-center mb-6 text-white shadow-lg">
-                            <Send size={40} />
-                        </div>
-                        <h2 className="text-3xl font-extrabold text-gray-900 dark:text-white mb-3">Food-Hunt <span className="text-primary-600">Messenger</span></h2>
-                        <p className="text-gray-500 dark:text-gray-400">Select a conversation to start chatting with foodies.</p>
-                    </div>
+                    <div className="empty" style={{ padding: 40, alignContent: 'center' }}><h2 className="mid">Pick a chat</h2><p>Your messages show up here.</p></div>
                 )}
+            </section>
 
-                <ConfirmationModal
-                    isOpen={confirmModal.isOpen}
-                    onClose={() => setConfirmModal({ ...confirmModal, isOpen: false })}
-                    onConfirm={confirmModal.action}
-                    title={confirmModal.title}
-                    message={confirmModal.message}
-                    isDestructive={confirmModal.isDestructive}
-                />
-
-                {/* Toast Notification */}
-                {toast && (
-                    <div className={`fixed top-6 left-1/2 -translate-x-1/2 z-[200] px-6 py-3 rounded-xl shadow-2xl flex items-center gap-3 animate-fade-in-down ${toast.type === 'error' ? 'bg-red-500 text-white' :
-                        toast.type === 'success' ? 'bg-green-500 text-white' :
-                            'bg-slate-800 text-white'
-                        }`}>
-                        <span className="text-sm font-medium">{toast.message}</span>
-                        <button onClick={() => setToast(null)} className="ml-2 hover:opacity-70">
-                            <X size={16} />
-                        </button>
-                    </div>
-                )}
-            </div>
+            <ConfirmationModal
+                isOpen={confirmModal.isOpen}
+                onClose={() => setConfirmModal({ ...confirmModal, isOpen: false })}
+                onConfirm={confirmModal.action}
+                title={confirmModal.title}
+                message={confirmModal.message}
+                confirmText="Delete"
+                isDestructive={confirmModal.isDestructive}
+            />
         </div>
     );
 };

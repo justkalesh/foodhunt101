@@ -1,5 +1,4 @@
 import React, { useState, useRef, useCallback } from 'react';
-import { Upload, X, Loader2, ImageIcon } from 'lucide-react';
 import { uploadImage, deleteImage } from '../../utils/uploadImage';
 
 interface ImageUploadProps {
@@ -135,143 +134,31 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
 
   const displayUrl = preview || currentUrl;
 
-  // Compact variant for inline use
-  if (compact) {
-    return (
-      <div className={`flex items-center gap-3 ${className}`}>
-        {/* Preview thumbnail */}
-        <div className="relative w-16 h-16 rounded-xl overflow-hidden border-2 border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-800 flex-shrink-0">
-          {displayUrl ? (
-            <>
-              <img src={displayUrl} alt="Upload preview" className="w-full h-full object-cover" />
-              {uploading && (
-                <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                  <Loader2 size={18} className="animate-spin text-white" />
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              <ImageIcon size={20} className="text-gray-400" />
-            </div>
-          )}
-        </div>
+  const pick = () => { if (!uploading) fileInputRef.current?.click(); };
+  const status = uploading ? (uploadProgress || 'Uploading…') : null;
 
-        {/* Actions */}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            className="px-3 py-1.5 text-xs font-bold rounded-lg bg-primary-600 hover:bg-primary-700 text-white transition-colors disabled:opacity-50"
-          >
-            {uploading ? 'Uploading...' : currentUrl ? 'Replace' : 'Upload'}
-          </button>
-          {currentUrl && onDelete && (
-            <button
-              type="button"
-              onClick={handleRemove}
-              disabled={uploading}
-              className="px-3 py-1.5 text-xs font-bold rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors disabled:opacity-50"
-            >
-              Remove
-            </button>
-          )}
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          onChange={handleInputChange}
-          className="hidden"
-        />
-
-        {error && <p className="text-xs text-red-500">{error}</p>}
-      </div>
-    );
-  }
-
-  // Full variant with drag & drop
   return (
-    <div className={className}>
-      {label && (
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-          {label}
-        </label>
-      )}
-
-      <div
-        className={`relative rounded-xl border-2 border-dashed transition-all duration-200 ${
-          dragOver
-            ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
-            : 'border-gray-300 dark:border-slate-600 hover:border-primary-400'
-        } ${uploading ? 'pointer-events-none opacity-70' : 'cursor-pointer'}`}
-        onClick={() => !uploading && fileInputRef.current?.click()}
-        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={handleDrop}
-      >
-        {displayUrl ? (
-          // Preview state
-          <div className="relative p-3">
-            <img
-              src={displayUrl}
-              alt="Preview"
-              className="w-full h-40 object-contain rounded-lg"
-            />
-
-            {/* Upload overlay */}
-            {uploading && (
-              <div className="absolute inset-3 flex items-center justify-center bg-black/50 rounded-lg">
-                <div className="text-center text-white">
-                  <Loader2 size={28} className="animate-spin mx-auto mb-2" />
-                  <p className="text-sm font-medium">{uploadProgress || 'Compressing & uploading...'}</p>
-                </div>
-              </div>
-            )}
-
-            {/* Remove button */}
-            {!uploading && currentUrl && onDelete && (
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); handleRemove(); }}
-                className="absolute top-5 right-5 w-8 h-8 bg-red-600 hover:bg-red-700 text-white rounded-full flex items-center justify-center shadow-lg transition-colors"
-              >
-                <X size={16} />
-              </button>
-            )}
+    <div className={`field ${className}`}>
+      {label && <span style={{ fontWeight: 600 }}>{label}</span>}
+      {displayUrl ? (
+        <div className="shotbox">
+          <img src={displayUrl} alt="Current picture" style={compact ? { height: 120 } : undefined} />
+          <div className="row">
+            <button type="button" className="plain" onClick={pick} disabled={uploading}>{status || 'Replace'}</button>
+            {!uploading && currentUrl && onDelete && <button type="button" className="plain" onClick={handleRemove}>Remove</button>}
           </div>
-        ) : (
-          // Empty state
-          <div className="p-6 text-center">
-            <div className="w-12 h-12 mx-auto mb-3 rounded-full bg-gray-100 dark:bg-slate-700 flex items-center justify-center">
-              <Upload size={22} className={`${dragOver ? 'text-primary-500' : 'text-gray-400'}`} />
-            </div>
-            <p className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              {uploading ? (uploadProgress || 'Uploading...') : dragOver ? 'Drop image(s) here' : multiple ? 'Click or drag & drop multiple images' : 'Click or drag & drop'}
-            </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              JPG, PNG up to 10MB • Auto-compressed{multiple ? ' • Select multiple' : ''}
-            </p>
-          </div>
-        )}
-      </div>
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        multiple={multiple}
-        onChange={handleInputChange}
-        className="hidden"
-      />
-
-      {error && (
-        <p className="mt-2 text-sm text-red-500 flex items-center gap-1">
-          <X size={14} /> {error}
-        </p>
+        </div>
+      ) : (
+        <button
+          type="button" className={`drop ${dragOver ? 'over' : ''}`} onClick={pick} disabled={uploading}
+          onDragOver={e => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={handleDrop}
+        >
+          <b>{status || (dragOver ? 'Drop it here' : multiple ? 'Choose or drop pictures' : 'Choose or drop a picture')}</b>
+          <span className="soft">JPG or PNG, up to 10 MB</span>
+        </button>
       )}
+      <input ref={fileInputRef} type="file" accept="image/*" multiple={multiple} onChange={handleInputChange} hidden />
+      {error && <p className="bad" role="alert">{error}</p>}
     </div>
   );
 };

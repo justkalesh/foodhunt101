@@ -23,23 +23,15 @@ export default defineConfig(({ mode }) => {
       react(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['logo.png', 'index.css', 'firebase-messaging-sw.js'],
+        includeAssets: ['logo.png', 'firebase-messaging-sw.js'],
         workbox: {
+          // Include the self-hosted font so the app looks right offline
+          globPatterns: ['**/*.{js,css,html,woff2}'],
           // Force the new SW to activate immediately (fixes stale cache on iPhone)
           skipWaiting: true,
           clientsClaim: true,
           // Import Firebase messaging into the PWA service worker
           importScripts: ['https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js', 'https://www.gstatic.com/firebasejs/9.0.0/firebase-messaging-compat.js'],
-          runtimeCaching: [
-            {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-cache',
-                expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 }
-              }
-            }
-          ]
         },
         manifest: {
           name: 'Food-Hunt',
@@ -47,7 +39,7 @@ export default defineConfig(({ mode }) => {
           description: 'Campus food discovery and meal-splitting app',
           start_url: '/',
           theme_color: '#f97316',
-          background_color: '#ffffff',
+          background_color: '#f97316',
           display: 'standalone',
           icons: [
             {

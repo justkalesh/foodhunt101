@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/mockDatabase';
+import { supabase } from '../services/supabase';
 import { Vendor, Review, MenuItem } from '../types';
 
 /**
@@ -65,6 +66,29 @@ export const useMenuItems = (vendorId: string | undefined) => {
       throw new Error(res.message);
     },
     enabled: !!vendorId,
+    staleTime: 10 * 60 * 1000,
+  });
+};
+
+/**
+ * Every dish name, joined per vendor, so stalls can be found by dish.
+ * Only fetched once someone searches. Read in pages: the API returns at most 1000 rows per request.
+ */
+export const useDishNames = (enabled: boolean) => {
+  return useQuery({
+    queryKey: ['dishNames'],
+    queryFn: async () => {
+      const PAGE = 1000;
+      const names: Record<string, string> = {};
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase
+          .from('menu_items').select('vendor_id, name').eq('is_active', true).order('id').range(from, from + PAGE - 1);
+        if (error) throw error;
+        for (const row of data || []) names[row.vendor_id] = `${names[row.vendor_id] || ''} ${row.name}`;
+        if (!data || data.length < PAGE) return names;
+      }
+    },
+    enabled,
     staleTime: 10 * 60 * 1000,
   });
 };
