@@ -1,12 +1,12 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Github, Instagram, Linkedin } from 'lucide-react';
 import { api } from '../services/mockDatabase';
 import { useVendors } from '../hooks/useVendors';
 import { place } from '../utils/format';
-import { useTheme } from '../contexts/ThemeContext';
 
-const Out: React.FC<{ href: string; children: React.ReactNode }> = ({ href, children }) => (
-  <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+const Out: React.FC<{ href: string; children: React.ReactNode; className?: string }> = ({ href, children, className }) => (
+  <a href={href} className={className} target="_blank" rel="noopener noreferrer">{children}</a>
 );
 
 /** Opens a chat with the Food-Hunt team account */
@@ -22,10 +22,41 @@ export const useHelpChat = () => {
   };
 };
 
+const Social: React.FC = () => (
+  <ul className="social">
+    <li><Out href="https://www.instagram.com/foodhunt.app/"><Instagram aria-hidden="true" /><span className="vh">Instagram</span></Out></li>
+    <li><Out href="https://github.com/justkalesh"><Github aria-hidden="true" /><span className="vh">GitHub</span></Out></li>
+    <li><Out href="https://www.linkedin.com/in/justkalesh/"><Linkedin aria-hidden="true" /><span className="vh">LinkedIn</span></Out></li>
+  </ul>
+);
+
+/** The studio credit: quiet "Made by", strong name. It sits in the middle so FoodieBot never covers it. */
+const Credit: React.FC = () => (
+  <p className="credit">Made by <Out href="https://buildingitlive.com">Building It Live</Out></p>
+);
+
+/** Short footer for every page except Home */
+export const MiniFooter: React.FC = () => (
+  <footer className="pad slim">
+    <div className="slimrow">
+      <Link className="brand" to="/">Food-Hunt</Link>
+      <nav aria-label="More pages">
+        <ul>
+          <li><Link to="/about">About</Link></li>
+          <li><Link to="/help">Help</Link></li>
+          <li><Link to="/privacy">Privacy</Link></li>
+          <li><Link to="/terms">Terms</Link></li>
+        </ul>
+      </nav>
+      <Social />
+    </div>
+    <div className="fend"><p>© 2026 Food-Hunt. Built for LPU.</p><Credit /></div>
+  </footer>
+);
+
 const MegaFooter: React.FC = () => {
   const { data: vendors = [] } = useVendors();
   const help = useHelpChat();
-  const { theme, setTheme } = useTheme();
 
   const counts = new Map<string, number>();
   for (const v of vendors) {
@@ -40,11 +71,7 @@ const MegaFooter: React.FC = () => {
         <div>
           <p className="brand">Food-Hunt</p>
           <p>Find food. Find friends.</p>
-          <ul className="social">
-            <li><Out href="https://www.instagram.com/foodhunt.app/">Instagram</Out></li>
-            <li><Out href="https://github.com/justkalesh">GitHub</Out></li>
-            <li><Out href="https://www.linkedin.com/in/justkalesh/">LinkedIn</Out></li>
-          </ul>
+          <Social />
         </div>
         <nav aria-label="Product">
           <h2>Product</h2>
@@ -76,13 +103,7 @@ const MegaFooter: React.FC = () => {
           </nav>
         )}
       </div>
-      <div className="fend">
-        <p>© 2026 Food-Hunt. Built for LPU, near Phagwara and Jalandhar.</p>
-        <p>Theme: {([['light', 'Light'], ['dark', 'Dark'], ['system', 'Auto']] as const).map(([value, name]) => (
-          <button key={value} className="plain" aria-pressed={theme === value} onClick={() => setTheme(value)}>{name}</button>
-        ))}</p>
-        <p>Made by <Out href="https://buildingitlive.com">Building It Live</Out></p>
-      </div>
+      <div className="fend"><p>© 2026 Food-Hunt. Built for LPU, near Phagwara and Jalandhar.</p><Credit /></div>
     </footer>
   );
 };

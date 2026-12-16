@@ -172,7 +172,6 @@ const MealSplits: React.FC = () => {
 
   // Filter states
   const [filterVendor, setFilterVendor] = useState('');
-  const [names, setNames] = useState<Record<string, string>>({});
   const [prefill, setPrefill] = useState<Prefill | undefined>();
   const [editing, setEditing] = useState<MealSplit | null>(null);
   const [filterDate, setFilterDate] = useState('');
@@ -253,13 +252,6 @@ const MealSplits: React.FC = () => {
       if (verifiedData) {
         setVerifiedCreators(new Set(verifiedData.map((u: any) => u.id)));
       }
-    }
-
-    // Names for everyone who has joined, to show on the seats
-    const memberIds = [...new Set((splitsRes.data || []).flatMap((s: MealSplit) => (s.participants || []).map(p => p.user_id)))];
-    if (memberIds.length > 0) {
-      const { data: profiles } = await supabase.from('public_profiles').select('id, name').in('id', memberIds);
-      if (profiles) setNames(Object.fromEntries(profiles.map((p: any) => [p.id, p.name])));
     }
   };
 
@@ -515,9 +507,10 @@ const MealSplits: React.FC = () => {
                     <Link to={`/vendors/${split.vendor_id}`}>{split.vendor_name}</Link>{vendor && `, ${place(vendor.location)}`}{split._distKm < Infinity && `, ${formatDistance(split._distKm)} away`}. {rs(split.total_price)} in total.
                   </p>
                   <div className="seats">
+                    {/* Splits are anonymous: names only appear in the chat that opens when someone asks to join */}
                     {seats.map(id => id === user?.id
                       ? <div className="seat cut you" key={id}>You</div>
-                      : <Link className="seat cut" key={id} to={`/profile/${id}`}>{names[id] || (id === split.creator_id ? split.creator_name : 'Joined')}{verifiedCreators.has(id) && <> <VerifiedBadge size={16} /></>}</Link>)}
+                      : <div className="seat cut" key={id}>{id === split.creator_id ? 'Host' : 'Taken'}{verifiedCreators.has(id) && <> <VerifiedBadge size={16} /></>}</div>)}
                     {requested && <div className="seat cut you">You, waiting</div>}
                     {Array.from({ length: open }, (_, i) => <div className="seat open cut" key={i}>Open</div>)}
                   </div>
@@ -549,6 +542,17 @@ const MealSplits: React.FC = () => {
         </div>
       </div>
 
+      <section className="how fix" aria-labelledby="how">
+        <div className="pad">
+          <h2 className="big" id="how">How it works</h2>
+          <ol>
+            <li><b aria-hidden="true">1</b><div><h3 className="small">Find a split</h3><p>Pick one that’s going, or start your own for a dish you want.</p></div></li>
+            <li><b aria-hidden="true">2</b><div><h3 className="small">Ask to join</h3><p>No names are shown here. A chat opens with the host, and they say yes or no.</p></div></li>
+            <li><b aria-hidden="true">3</b><div><h3 className="small">Share and save</h3><p>Meet at the stall, share the food, and each pay your part.</p></div></li>
+          </ol>
+        </div>
+      </section>
+
       {isModalOpen && <CreateSplitModal onClose={() => setIsModalOpen(false)} onSubmit={handleCreate} vendors={vendors} prefill={prefill} />}
       {editing && <EditSplitModal split={editing} onClose={() => setEditing(null)} onSave={handleEdit} />}
 
@@ -557,7 +561,7 @@ const MealSplits: React.FC = () => {
         onClose={() => setShowAuthModal(false)}
         onConfirm={() => { setShowAuthModal(false); navigate('/login'); }}
         title="Sign in first"
-        message="You need an account to start or join a split, so people know who they’re eating with."
+        message="You need an account to start or join a split, so you can chat and plan the meal."
         confirmText="Sign in"
         cancelText="Not now"
         variant="default"

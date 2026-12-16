@@ -5,7 +5,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LocationProvider } from './contexts/LocationContext';
 import Navbar, { TabBar } from './components/Navbar';
-import MegaFooter from './components/MegaFooter';
+import MegaFooter, { MiniFooter } from './components/MegaFooter';
 import Chatbot from './components/Chatbot';
 import ScrollToTop from './components/ScrollToTop';
 import CookieBanner from './components/CookieBanner';
@@ -103,7 +103,7 @@ const AppContent: React.FC = () => {
           </Routes>
         </Suspense>
       </main>
-      {page !== 'inbox' && <MegaFooter />}
+      {page === 'home' ? <MegaFooter /> : page !== 'inbox' && <MiniFooter />}
       <TabBar />
       {page !== 'inbox' && pathname !== '/complete-profile' && <Chatbot />}
       <CookieBanner />

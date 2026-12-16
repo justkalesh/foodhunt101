@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Star } from 'lucide-react';
+import { Bell, CirclePercent, History, LifeBuoy, Palette, ShieldCheck, Star } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { api } from '../services/mockDatabase';
@@ -167,7 +167,7 @@ const Profile: React.FC = () => {
                <div style={{ minWidth: 0 }}>
                   <h1 className="big">{displayUser.name}{displayUser.is_verified && <> <VerifiedBadge size={34} /></>}</h1>
                   <p className="where">
-                     Semester {displayUser.semester}. {displayUser.uid && <>{isOwnProfile ? 'Friends can find you with ID' : 'ID'} <b className="num">{displayUser.uid}</b>. </>}
+                     <span className="wide-only">Semester {displayUser.semester}. {displayUser.uid && <>{isOwnProfile ? 'Friends can find you with ID' : 'ID'} <b className="num">{displayUser.uid}</b>. </>}</span>
                      {(isOwnProfile || user?.role === UserRole.ADMIN) && <span className="mail">{displayUser.email}</span>}
                   </p>
                   <div className="chips acts">
@@ -183,13 +183,21 @@ const Profile: React.FC = () => {
                   </div>
                </div>
             </div>
+            {/* Phones: the same details as separate, labelled boxes */}
+            <dl className="mefacts">
+               <div className="hot"><dt>Points</dt><dd className="num">{points}</dd></div>
+               <div><dt>Level</dt><dd>{levelFor(points).split(' ')[0]}</dd></div>
+               <div><dt>Semester</dt><dd>{displayUser.semester || '–'}</dd></div>
+               {displayUser.uid && <div><dt>{isOwnProfile ? 'Your ID' : 'ID'}</dt><dd className="num">{displayUser.uid}</dd></div>}
+            </dl>
             <div className="pts"><b className="num">{points}</b>points, {levelFor(points).toLowerCase()}</div>
          </Band>
 
-         <div className="pad cols">
+         <div className="pad cols cards">
             <div>
-               <section>
-                  <h2 className="mid">{isOwnProfile ? 'Your split' : 'Open split'}</h2>
+               {/* Open splits are anonymous, so other people's are not shown */}
+               {isOwnProfile && <section>
+                  <h2 className="mid"><CirclePercent aria-hidden="true" />Your split</h2>
                   <ul className="list">
                      {activeSplit ? (
                         <li>
@@ -200,12 +208,12 @@ const Profile: React.FC = () => {
                            <b className="num">{rs(activeSplit.total_price / activeSplit.people_needed)}</b>
                         </li>
                      ) : (
-                        <li><p>{isOwnProfile ? <>You haven’t joined a split yet. <Link to="/splits">Find one</Link></> : 'Nothing open right now.'}</p></li>
+                        <li><p>You haven’t joined a split yet. <Link to="/splits">Find one</Link></p></li>
                      )}
                   </ul>
-               </section>
+               </section>}
                <section>
-                  <h2 className="mid">Recent splits</h2>
+                  <h2 className="mid"><History aria-hidden="true" />Recent splits</h2>
                   <ul className="list">
                      {pastSplits.map(x => (
                         <li key={x.id}><div><b>{x.dish_name}</b><p>{x.vendor_name}, {day(x.split_time || x.created_at)}</p></div><b className="num">{rs(x.total_price / x.people_needed)}</b></li>
@@ -214,7 +222,7 @@ const Profile: React.FC = () => {
                   </ul>
                </section>
                <section>
-                  <h2 className="mid">Recent reviews</h2>
+                  <h2 className="mid"><Star aria-hidden="true" />Recent reviews</h2>
                   <ul className="list">
                      {activity.recentReviews.map(x => (
                         <li key={x.id}>
@@ -231,13 +239,13 @@ const Profile: React.FC = () => {
                <div>
                   {!displayUser.is_verified && (
                      <section>
-                        <h2 className="small">Show people you’re you</h2>
+                        <h2 className="small"><ShieldCheck aria-hidden="true" />Show people you’re you</h2>
                         <p className="soft" style={{ marginTop: 6 }}>A verified badge helps others trust your splits.</p>
                         <button className="btn" onClick={() => setShowVerifyModal(true)}>Verify with Aadhaar</button>
                      </section>
                   )}
                   <section>
-                     <h2 className="small">Theme</h2>
+                     <h2 className="small"><Palette aria-hidden="true" />Theme</h2>
                      <div className="chips" role="group" aria-label="Theme">
                         {([['light', 'Light'], ['dark', 'Dark'], ['system', 'Auto']] as const).map(([value, text]) => (
                            <button key={value} aria-pressed={theme === value} onClick={() => setTheme(value)}>{text}</button>
@@ -245,13 +253,13 @@ const Profile: React.FC = () => {
                      </div>
                   </section>
                   <section>
-                     <h2 className="small">Notifications</h2>
+                     <h2 className="small"><Bell aria-hidden="true" />Notifications</h2>
                      {permissionStatus === 'granted' ? <p className="soft" style={{ marginTop: 6 }}>On. You’ll hear about messages and split requests.</p>
                         : permissionStatus === 'denied' ? <p className="soft" style={{ marginTop: 6 }}>Off, or not supported here. You can allow them in your browser’s site settings.</p>
                         : <button className="btn line" onClick={requestPermission}>Turn on notifications</button>}
                   </section>
                   <section>
-                     <h2 className="small">Help</h2>
+                     <h2 className="small"><LifeBuoy aria-hidden="true" />Help</h2>
                      <p className="soft" style={{ marginTop: 6 }}>Chat with us, or email <a href="mailto:foodhunt101lpu@gmail.com">foodhunt101lpu@gmail.com</a>.</p>
                      <div className="chips"><button onClick={help}>Chat with the team</button><button onClick={logout}>Log out</button></div>
                   </section>

@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { CirclePercent, MessageSquare, Moon, Store, Sun, User as UserIcon } from 'lucide-react';
+import { CirclePercent, House, MessageSquare, Moon, Store, Sun, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useUnread } from '../hooks/useUnread';
@@ -65,10 +65,11 @@ const Navbar: React.FC = () => {
 export const TabBar: React.FC = () => {
   const { pathname } = useLocation();
   const unread = useUnread();
-  const at = ['/vendors', '/splits', '/inbox', '/profile'].findIndex(to => isHere(pathname, to) || (to === '/profile' && (isHere(pathname, '/admin') || pathname === '/login')));
+  const at = pathname === '/' ? 0 : 1 + ['/vendors', '/splits', '/inbox', '/profile'].findIndex(to => isHere(pathname, to) || (to === '/profile' && (isHere(pathname, '/admin') || pathname === '/login')));
   return (
     <nav className="tabs" aria-label="Main">
-      <i className="slide" aria-hidden="true" style={{ transform: `translateX(${Math.max(at, 0) * 100}%)`, opacity: at < 0 ? 0 : 1 }} />
+      <i className="slide" aria-hidden="true" style={{ transform: `translateX(${at * 100}%)`, opacity: at < 1 && pathname !== '/' ? 0 : 1 }} />
+      <Link to="/" aria-current={pathname === '/' ? 'page' : undefined}><House aria-hidden="true" /><span>Home</span></Link>
       <Link to="/vendors" aria-current={here(pathname, '/vendors')}><Store aria-hidden="true" /><span>Vendors</span></Link>
       <Link to="/splits" aria-current={here(pathname, '/splits')}><CirclePercent aria-hidden="true" /><span>Splits</span></Link>
       <Link to="/inbox" aria-current={here(pathname, '/inbox')}><MessageSquare aria-hidden="true" /><span>Inbox<Dot n={unread} /></span></Link>
