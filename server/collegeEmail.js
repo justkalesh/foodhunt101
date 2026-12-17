@@ -1,7 +1,6 @@
 // Verifies students with a code sent to their @lpu.in email.
 // Used by the Cloudflare functions in functions/api/college-email and by the local dev server.
 import { createClient } from '@supabase/supabase-js';
-import nodemailer from 'nodemailer';
 import { LPU_VERIFICATION_ON } from './switches.js';
 
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
@@ -29,28 +28,6 @@ async function hash(secret, userId, code) {
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`college-email:${userId}:${code}`));
   return Array.from(new Uint8Array(sig), b => b.toString(16).padStart(2, '0')).join('');
-}
-
-// Sends from our own Gmail account, signed in with an app password
-async function sendCode(env, to, code) {
-  const user = env.GMAIL_USER, pass = (env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '');
-  if (!user || !pass) {
-    if (env.SHOW_CODES !== 'true') throw new Error('GMAIL_USER or GMAIL_APP_PASSWORD is missing');
-    console.log(`[college email] Gmail isn't set up, so nothing was sent. Code for ${to}: ${code}`);
-    return 'printed';
-  }
-  const gmail = nodemailer.createTransport({
-    host: 'smtp.gmail.com', port: 465, secure: true, auth: { user, pass },
-    connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 20_000,
-  });
-  const sent = await gmail.sendMail({
-    from: { name: 'Food-Hunt', address: user },
-    to,
-    subject: `${code} is your Food-Hunt code`,
-    text: `Your Food-Hunt code is ${code}\n\nEnter it in the app to verify that you study at LPU. It works for 10 minutes.\n\nDidn't ask for this? Ignore this email, and don't share the code with anyone.`,
-    html: `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:#16245c;max-width:440px"><p>Enter this code in Food-Hunt to verify that you study at LPU:</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px;margin:20px 0">${code}</p><p>It works for 10 minutes.</p><p style="color:#4b578a">Didn't ask for this? Ignore this email, and don't share the code with anyone.</p></div>`,
-  });
-  if (env.SHOW_CODES === 'true') console.log(`[college email] Sent from ${user} to ${to}. Gmail said: ${sent.response}`);
 }
 
 async function send(body, user, db, env, mail) {
@@ -132,8 +109,12 @@ async function verify(body, user, db, env) {
 
 const ACTIONS = { send, verify };
 
+// The caller passes in how to send email. The Cloudflare functions don't have a way yet:
+// server/gmail.js needs the nodejs_compat flag, which the live project doesn't have.
+const noMailer = async () => { throw new Error('No way to send email is set up'); };
+
 /** Who is asking comes from their sign-in token, never from the request body */
-export async function handleCollegeEmail(action, request, env, { db, mail = sendCode, on = LPU_VERIFICATION_ON } = {}) {
+export async function handleCollegeEmail(action, request, env, { db, mail = noMailer, on = LPU_VERIFICATION_ON } = {}) {
   try {
     if (request.method !== 'POST' || !ACTIONS[action]) return reply(405, 'Not allowed.');
     if (!on) return reply(503, 'LPU verification isn’t ready yet. We’re still working on it.');

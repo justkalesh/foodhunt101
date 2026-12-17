@@ -220,6 +220,7 @@ export default defineConfig(({ mode }) => {
           // Without GMAIL_USER and GMAIL_APP_PASSWORD, the code is printed in this terminal instead of emailed.
           server.middlewares.use('/api/college-email', async (req, res) => {
             const { handleCollegeEmail } = await import('./server/collegeEmail.js');
+            const { sendCode } = await import('./server/gmail.js');
             const chunks: Buffer[] = [];
             for await (const chunk of req) chunks.push(chunk);
             const request = new Request('http://localhost' + req.url, {
@@ -227,7 +228,7 @@ export default defineConfig(({ mode }) => {
               headers: { Authorization: req.headers.authorization || '' },
               body: chunks.length ? Buffer.concat(chunks) : undefined,
             });
-            const answer = await handleCollegeEmail((req.url || '').slice(1), request, { ...process.env, SHOW_CODES: 'true' });
+            const answer = await handleCollegeEmail((req.url || '').slice(1), request, { ...process.env, SHOW_CODES: 'true' }, { mail: sendCode });
             res.statusCode = answer.status;
             res.setHeader('Content-Type', 'application/json');
             res.end(await answer.text());
