@@ -208,7 +208,7 @@ export default defineConfig(({ mode }) => {
           });
 
           // /api/college-email/send and /verify run the same code as the live Cloudflare functions.
-          // Without RESEND_API_KEY, the code is printed in this terminal instead of emailed.
+          // Without GMAIL_USER and GMAIL_APP_PASSWORD, the code is printed in this terminal instead of emailed.
           server.middlewares.use('/api/college-email', async (req, res) => {
             const { handleCollegeEmail } = await import('./server/collegeEmail.js');
             const chunks: Buffer[] = [];

@@ -1,6 +1,7 @@
 // Verifies students with a code sent to their @lpu.in email.
 // Used by the Cloudflare functions in functions/api/college-email and by the local dev server.
 import { createClient } from '@supabase/supabase-js';
+import nodemailer from 'nodemailer';
 
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
 const CODE_LIFE = 10 * MINUTE, RESEND_WAIT = MINUTE;
@@ -24,24 +25,25 @@ async function hash(secret, userId, code) {
   return Array.from(new Uint8Array(sig), b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Sends from our own Gmail account, signed in with an app password
 async function sendCode(env, to, code) {
-  if (!env.RESEND_API_KEY) {
-    if (env.SHOW_CODES !== 'true') throw new Error('RESEND_API_KEY is missing');
-    console.log(`[college email] No RESEND_API_KEY, so nothing was sent. Code for ${to}: ${code}`);
+  const user = env.GMAIL_USER, pass = (env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '');
+  if (!user || !pass) {
+    if (env.SHOW_CODES !== 'true') throw new Error('GMAIL_USER or GMAIL_APP_PASSWORD is missing');
+    console.log(`[college email] Gmail isn't set up, so nothing was sent. Code for ${to}: ${code}`);
     return;
   }
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: env.VERIFY_EMAIL_FROM || 'Food-Hunt <verify@food-hunt.app>',
-      to: [to],
-      subject: `${code} is your Food-Hunt code`,
-      text: `Your Food-Hunt code is ${code}\n\nEnter it in the app to verify that you study at LPU. It works for 10 minutes.\n\nDidn't ask for this? Ignore this email, and don't share the code with anyone.`,
-      html: `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:#16245c;max-width:440px"><p>Enter this code in Food-Hunt to verify that you study at LPU:</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px;margin:20px 0">${code}</p><p>It works for 10 minutes.</p><p style="color:#4b578a">Didn't ask for this? Ignore this email, and don't share the code with anyone.</p></div>`,
-    }),
+  const gmail = nodemailer.createTransport({
+    host: 'smtp.gmail.com', port: 465, secure: true, auth: { user, pass },
+    connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 20_000,
   });
-  if (!res.ok) throw new Error(`Resend ${res.status}: ${await res.text()}`);
+  await gmail.sendMail({
+    from: { name: 'Food-Hunt', address: user },
+    to,
+    subject: `${code} is your Food-Hunt code`,
+    text: `Your Food-Hunt code is ${code}\n\nEnter it in the app to verify that you study at LPU. It works for 10 minutes.\n\nDidn't ask for this? Ignore this email, and don't share the code with anyone.`,
+    html: `<div style="font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:#16245c;max-width:440px"><p>Enter this code in Food-Hunt to verify that you study at LPU:</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px;margin:20px 0">${code}</p><p>It works for 10 minutes.</p><p style="color:#4b578a">Didn't ask for this? Ignore this email, and don't share the code with anyone.</p></div>`,
+  });
 }
 
 async function send(body, user, db, env, mail) {
