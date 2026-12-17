@@ -1,587 +1,149 @@
-import React, { useEffect, useState, useRef, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/mockDatabase';
-import { MealSplit, Vendor } from '../types';
-import { useNavigate } from 'react-router-dom';
-import {
-  Users, Clock, PlusCircle, X, Search, MapPin, CheckSquare, Share2,
-  Filter, Calendar, Store, Utensils, Sparkles, Ticket, Navigation
-} from 'lucide-react';
-import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
-import { PageLoading } from '../components/ui/LoadingSpinner';
-import ConfirmationModal from '../components/ui/ConfirmationModal';
-import { usePushNotifications } from '../hooks/usePushNotifications';
-import { VerifiedBadge } from '../components/AadhaarVerification';
 import { supabase } from '../services/supabase';
-import { useLocation as useLocationCtx } from '../contexts/LocationContext';
-import { buildLocationMap, haversineDistance, formatDistance } from '../utils/location';
+import { MealSplit, MenuItem, Vendor } from '../types';
+import Band from '../components/Band';
+import Modal from '../components/ui/Modal';
+import ConfirmationModal from '../components/ui/ConfirmationModal';
+import { Choice, Field } from '../components/ui/Field';
+import { PageLoading } from '../components/ui/LoadingSpinner';
+import LocationSelector from '../components/LocationSelector';
+import VerifiedBadge from '../components/VerifiedBadge';
+import { usePushNotifications } from '../hooks/usePushNotifications';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { useVendors } from '../hooks/useVendors';
-import { useQueryClient } from '@tanstack/react-query';
+import { useLocation as useLocationCtx } from '../contexts/LocationContext';
+import { buildLocationMap, haversineDistance, formatDistance } from '../utils/location';
+import { clock, nearDay, place, rs } from '../utils/format';
+import { notify } from '../utils/notify';
+
+const today = () => new Date().toLocaleDateString('en-CA');
+const noteFor = (d: Date) => d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const codeOf = (split: MealSplit) => split.id.slice(-6).toUpperCase();
+const countOf = (split: MealSplit) => split.participants_count ?? (split.participants || []).length;
+
+/** An order handed over from a vendor page */
+interface Prefill { vendorId: string; dish: string; price: number }
 
 // ============================================
-// PROGRESS RING COMPONENT
+// START A SPLIT
 // ============================================
-interface ProgressRingProps {
-  progress: number; // 0-100
-  size?: number;
-  strokeWidth?: number;
-}
-
-const ProgressRing: React.FC<ProgressRingProps> = ({
-  progress,
-  size = 48,
-  strokeWidth = 4
-}) => {
-  const radius = (size - strokeWidth) / 2;
-  const circumference = radius * 2 * Math.PI;
-  const offset = circumference - (progress / 100) * circumference;
-
-  return (
-    <svg className="progress-ring" width={size} height={size}>
-      {/* Background circle */}
-      <circle
-        stroke="currentColor"
-        className="text-gray-200 dark:text-gray-700"
-        fill="transparent"
-        strokeWidth={strokeWidth}
-        r={radius}
-        cx={size / 2}
-        cy={size / 2}
-      />
-      {/* Progress circle */}
-      <circle
-        stroke="url(#progressGradient)"
-        fill="transparent"
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeDasharray={circumference}
-        strokeDashoffset={offset}
-        r={radius}
-        cx={size / 2}
-        cy={size / 2}
-        className="progress-ring__circle"
-      />
-      <defs>
-        <linearGradient id="progressGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#f97316" />
-          <stop offset="100%" stopColor="#ea580c" />
-        </linearGradient>
-      </defs>
-    </svg>
-  );
-};
-
-// ============================================
-// SLOT DOTS COMPONENT
-// ============================================
-interface SlotDotsProps {
-  filled: number;
-  total: number;
-}
-
-const SlotDots: React.FC<SlotDotsProps> = ({ filled, total }) => {
-  return (
-    <div className="flex items-center gap-1.5">
-      {Array.from({ length: total }).map((_, i) => (
-        <div
-          key={i}
-          className={`slot-dot ${i < filled ? 'filled' : 'empty'}`}
-          style={{ animationDelay: `${i * 0.1}s` }}
-        />
-      ))}
-    </div>
-  );
-};
-
-// ============================================
-// CREATE SPLIT MODAL
-// ============================================
-interface CreateSplitModalProps {
-  isOpen: boolean;
+interface CreateProps {
   onClose: () => void;
-  onSubmit: (dish: string, vendorId: string, vendorName: string, price: number, people: number, timeNote: string, splitTime: string) => void;
+  /** Resolves to true once the split is saved */
+  onSubmit: (split: { dish: string; vendor: Vendor; price: number; people: number; timeNote: string; splitTime: string }) => Promise<boolean>;
   vendors: Vendor[];
+  prefill?: Prefill;
 }
 
-const CreateSplitModal: React.FC<CreateSplitModalProps> = ({ isOpen, onClose, onSubmit, vendors }) => {
-  const [dish, setDish] = useState('');
-  const [menuItems, setMenuItems] = useState<{ name: string, price: number }[]>([]);
-  const [vendorSearch, setVendorSearch] = useState('');
-  const [selectedVendor, setSelectedVendor] = useState<Vendor | null>(null);
-  const [price, setPrice] = useState('');
-  const [people, setPeople] = useState('4');
-  const [date, setDate] = useState('');
+const priceOf = (i: MenuItem) => i.price > 0 ? i.price : Math.min(...[i.small_price, i.medium_price, i.large_price, i.xl_price].filter((n): n is number => !!n), Infinity);
+
+const CreateSplitModal: React.FC<CreateProps> = ({ onClose, onSubmit, vendors, prefill }) => {
+  const given = vendors.find(v => v.id === prefill?.vendorId) || null;
+  const [vendor, setVendor] = useState<Vendor | null>(given);
+  const [vendorSearch, setVendorSearch] = useState(given?.name || '');
+  const [dish, setDish] = useState(prefill?.dish || '');
+  const [price, setPrice] = useState(prefill?.price ? String(prefill.price) : '');
+  const [people, setPeople] = useState(prefill ? '2' : '4');
+  const [date, setDate] = useState(today());
   const [time, setTime] = useState('');
-  const [showDropdown, setShowDropdown] = useState(false);
-  const [showDishDropdown, setShowDishDropdown] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<MenuItem[]>([]);
+  const [list, setList] = useState<'vendor' | 'dish' | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setShowDropdown(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    if (!vendor) { setMenu([]); return; }
+    let current = true;
+    api.vendors.getMenuItems(vendor.id).then(res => { if (current) setMenu(res.success && res.data ? res.data : []); });
+    return () => { current = false; };
+  }, [vendor?.id]);
 
-  if (!isOpen) return null;
+  const found = vendors.filter(v => v.is_active !== false && v.name.toLowerCase().includes(vendorSearch.trim().toLowerCase()));
+  const dishes = dish.trim() ? menu.filter(i => i.name.toLowerCase().includes(dish.trim().toLowerCase()) && i.name !== dish).slice(0, 20) : [];
+  const total = parseFloat(price), n = parseInt(people);
 
-  const filteredVendors = vendors.filter(v =>
-    v.name.toLowerCase().includes(vendorSearch.toLowerCase())
-  );
-
-  const handleSelectVendor = async (vendor: Vendor) => {
-    setSelectedVendor(vendor);
-    setVendorSearch(vendor.name);
-    setShowDropdown(false);
-    const res = await api.vendors.getMenuItems(vendor.id);
-    if (res.success && res.data) {
-      setMenuItems(res.data);
-    } else {
-      setMenuItems([]);
-    }
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (dish && selectedVendor && price && people && date && time) {
-      const dateTime = new Date(`${date}T${time}`);
-
-      if (dateTime <= new Date()) {
-        alert("Please select a future date and time for the split.");
-        return;
-      }
-
-      const timeNote = dateTime.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
-      onSubmit(dish, selectedVendor.id, selectedVendor.name, parseFloat(price), parseInt(people), timeNote, dateTime.toISOString());
-
-      setDish('');
-      setVendorSearch('');
-      setSelectedVendor(null);
-      setPrice('');
-      setPeople('4');
-      setDate('');
-      setTime('');
-      onClose();
-    }
+    if (!vendor) { notify.bad('Pick a stall from the list first.'); return; }
+    const when = new Date(`${date}T${time}`);
+    if (!(when > new Date())) { notify.bad('Pick a time that hasn’t passed yet.'); return; }
+    setSaving(true);
+    const ok = await onSubmit({ dish: dish.trim(), vendor, price: total, people: n, timeNote: noteFor(when), splitTime: when.toISOString() });
+    setSaving(false);
+    if (ok) onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in">
-      {/* Backdrop with blur */}
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-
-      {/* Modal */}
-      <div className="relative glass dark:glass-dark rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-scale-in">
-        <div className="p-6">
-          {/* Header */}
-          <div className="flex justify-between items-center mb-6">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 flex items-center justify-center text-white shadow-lg">
-                <Utensils size={20} />
-              </div>
-              <h2 className="text-xl font-bold text-gray-900 dark:text-white">Create Meal Split</h2>
-            </div>
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-gray-700 transition-all"
-            >
-              <X size={18} />
-            </button>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Vendor Search */}
-            <div className="relative" ref={dropdownRef}>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                Shop Name
-              </label>
-              <div className="relative">
-                <Search className="absolute left-3 top-3.5 text-gray-400" size={18} />
-                <input
-                  type="text"
-                  value={vendorSearch}
-                  onChange={(e) => {
-                    setVendorSearch(e.target.value);
-                    setShowDropdown(true);
-                    setSelectedVendor(null);
-                  }}
-                  onFocus={() => setShowDropdown(true)}
-                  placeholder="Search vendor..."
-                  className={`w-full pl-10 pr-4 py-3 rounded-xl bg-white dark:bg-slate-700 border ${selectedVendor ? 'border-primary-500 ring-2 ring-primary-500/20' : 'border-gray-200 dark:border-gray-600'} text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all`}
-                  required
-                />
-              </div>
-
-              {showDropdown && vendorSearch && (
-                <div className="absolute z-10 w-full mt-2 glass dark:glass-dark rounded-xl shadow-xl max-h-60 overflow-y-auto custom-scrollbar">
-                  {filteredVendors.length > 0 ? (
-                    filteredVendors.map(vendor => (
-                      <div
-                        key={vendor.id}
-                        onClick={() => handleSelectVendor(vendor)}
-                        className="px-4 py-3 hover:bg-primary-50 dark:hover:bg-primary-900/20 cursor-pointer text-gray-900 dark:text-white flex justify-between items-center transition-colors"
-                      >
-                        <span className="font-medium">{vendor.name}</span>
-                        <span className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
-                          <MapPin size={12} />{vendor.location}
-                        </span>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="px-4 py-3 text-gray-500 dark:text-gray-400 text-sm">No vendors found</div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Dish Name */}
-            <div className="relative">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                Dish Name
-              </label>
-              <input
-                type="text"
-                value={dish}
-                onChange={(e) => {
-                  setDish(e.target.value);
-                  setShowDishDropdown(true);
-                }}
-                onFocus={() => {
-                  if (selectedVendor && menuItems.length > 0) setShowDishDropdown(true);
-                }}
-                onBlur={() => setTimeout(() => setShowDishDropdown(false), 200)}
-                placeholder={selectedVendor ? "Search menu or type custom..." : "Select a vendor first"}
-                disabled={!selectedVendor}
-                className="w-full px-4 py-3 rounded-xl bg-white/50 dark:bg-slate-800/50 border border-gray-200 dark:border-gray-600 text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                required
-                autoComplete="off"
-              />
-
-              {showDishDropdown && selectedVendor && menuItems.length > 0 && dish && (
-                <div className="absolute z-10 w-full mt-2 glass dark:glass-dark rounded-xl shadow-xl max-h-48 overflow-y-auto custom-scrollbar">
-                  {(() => {
-                    const matches = menuItems.filter(i => i.name.toLowerCase().includes(dish.toLowerCase()));
-                    if (matches.length === 0) return null;
-                    return matches.map((item, idx) => (
-                      <div
-                        key={idx}
-                        onClick={() => {
-                          setDish(item.name);
-                          setPrice(item.price.toString());
-                          setShowDishDropdown(false);
-                        }}
-                        className="px-4 py-2 hover:bg-primary-50 dark:hover:bg-primary-900/20 cursor-pointer text-gray-900 dark:text-white flex justify-between items-center transition-colors"
-                      >
-                        <span className="font-medium">{item.name}</span>
-                        <span className="font-bold text-primary-600 text-sm">₹{item.price}</span>
-                      </div>
-                    ));
-                  })()}
-                </div>
-              )}
-            </div>
-
-            {/* Price & People Grid */}
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                  Total Price (₹)
-                </label>
-                <input
-                  type="number"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  placeholder="300"
-                  min="1"
-                  className="w-full px-4 py-3 rounded-xl bg-white/50 dark:bg-slate-800/50 border border-gray-200 dark:border-gray-600 text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                  Total People
-                </label>
-                <select
-                  value={people}
-                  onChange={(e) => setPeople(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl bg-white/50 dark:bg-slate-800/50 border border-gray-200 dark:border-gray-600 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all appearance-none cursor-pointer"
-                  required
-                >
-                  {[2, 3, 4, 5, 6, 7, 8, 9, 10].map(num => (
-                    <option key={num} value={num}>{num}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Date & Time Grid */}
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                  Date
-                </label>
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  min={new Date().toLocaleDateString('en-CA')}
-                  className="w-full px-4 py-3 rounded-xl bg-white/50 dark:bg-slate-800/50 border border-gray-200 dark:border-gray-600 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                  Time
-                </label>
-                <input
-                  type="time"
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl bg-white/50 dark:bg-slate-800/50 border border-gray-200 dark:border-gray-600 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
-                  required
-                />
-              </div>
-            </div>
-
-            {/* Submit Button */}
-            <Button
-              type="submit"
-              disabled={!selectedVendor || !dish || !price || !date || !time}
-              size="lg"
-              className="w-full mt-2"
-              leftIcon={<Ticket size={20} />}
-            >
-              Create Split
-            </Button>
-          </form>
+    <Modal title="Start a split" onClose={onClose} locked={saving}>
+      <form onSubmit={submit}>
+        <div className="combo" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setList(null); }}>
+          <Field label="Where from?" required autoComplete="off" placeholder="Start typing a stall" value={vendorSearch}
+            onFocus={() => !vendor && setList('vendor')} onChange={e => { setVendorSearch(e.target.value); setVendor(null); setList('vendor'); }} />
+          {list === 'vendor' && (
+            <ul>
+              {found.map(v => <li key={v.id}><button type="button" onClick={() => { setVendor(v); setVendorSearch(v.name); setList(null); }}><b>{v.name}</b><span>{place(v.location)}</span></button></li>)}
+              {!found.length && <li><p>No stall by that name.</p></li>}
+            </ul>
+          )}
         </div>
-      </div>
-    </div>
+        <div className="combo" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setList(null); }}>
+          <Field label="What are you ordering?" required minLength={2} maxLength={150} autoComplete="off" placeholder="Paneer roll and fries" value={dish}
+            onChange={e => { setDish(e.target.value); setList('dish'); }} />
+          {list === 'dish' && dishes.length > 0 && (
+            <ul>
+              {dishes.map(i => <li key={i.id}><button type="button" onClick={() => { setDish(i.name); if (priceOf(i) < Infinity) setPrice(String(priceOf(i))); setList(null); }}><b>{i.name}</b><span className="num">{priceOf(i) < Infinity ? rs(priceOf(i)) : ''}</span></button></li>)}
+            </ul>
+          )}
+        </div>
+        <div className="two">
+          <Field label="Total bill (₹)" type="number" inputMode="numeric" min={1} required value={price} onChange={e => setPrice(e.target.value)} />
+          <Choice label="People, including you" options={[2, 3, 4, 5, 6, 7, 8, 9, 10]} value={people} onChange={e => setPeople(e.target.value)} />
+        </div>
+        <div className="two">
+          <Field label="Date" type="date" required min={today()} value={date} onChange={e => setDate(e.target.value)} />
+          <Field label="Time" type="time" required value={time} onChange={e => setTime(e.target.value)} />
+        </div>
+        <p className="sumup" aria-live="polite">{total > 0 ? `Each of you pays ${rs(total / n)}.` : 'Add a total to see each share.'}</p>
+        <button className="btn wide" disabled={saving}>{saving ? 'Posting…' : 'Post this split'}</button>
+      </form>
+    </Modal>
   );
 };
 
 // ============================================
-// MEAL SPLIT CARD (TICKET STYLE)
+// EDIT A SPLIT (people and time only)
 // ============================================
-interface MealSplitCardProps {
-  split: MealSplit;
-  vendor?: Vendor;
-  user: any;
-  isRequested: boolean;
-  onJoin: (id: string) => void;
-  onCancelRequest: (id: string) => void;
-  onLeave: (split: MealSplit) => void;
-  onComplete: (split: MealSplit) => void;
-  onDelete: (split: MealSplit) => void;
-  isCreatorVerified?: boolean;
-}
+const EditSplitModal: React.FC<{ split: MealSplit; onClose: () => void; onSave: (people: number, when: Date) => Promise<boolean> }> = ({ split, onClose, onSave }) => {
+  const start = new Date(split.split_time || Date.now());
+  const [people, setPeople] = useState(String(split.people_needed));
+  const [date, setDate] = useState(start.toLocaleDateString('en-CA'));
+  const [time, setTime] = useState(start.toTimeString().slice(0, 5));
+  const [saving, setSaving] = useState(false);
 
-const MealSplitCard: React.FC<MealSplitCardProps> = ({
-  split,
-  vendor,
-  user,
-  isRequested,
-  onJoin,
-  onCancelRequest,
-  onLeave,
-  onComplete,
-  onDelete,
-  isCreatorVerified = false,
-}) => {
-  // Use participants array instead of people_joined_ids
-  const participantIds = (split.participants || []).map(p => p.user_id);
-  const participantCount = split.participants_count ?? participantIds.length;
-  const isFull = participantCount >= split.people_needed;
-  const isClosed = split.is_closed;
-  const joined = user && participantIds.includes(user.id);
-  const progress = (participantCount / split.people_needed) * 100;
-  const spotsLeft = split.people_needed - participantCount;
-
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const when = new Date(`${date}T${time}`);
+    if (!(when > new Date())) { notify.bad('Pick a time that hasn’t passed yet.'); return; }
+    setSaving(true);
+    const ok = await onSave(parseInt(people), when);
+    setSaving(false);
+    if (ok) onClose();
+  };
   return (
-    <div className="stagger-item">
-      <Card variant="default" className="group relative">
-        {/* Top Section */}
-        <div className="relative pb-4">
-
-          <div className="flex items-start gap-4">
-            {/* Vendor Logo / Avatar */}
-            <div className="relative flex-shrink-0">
-              <div className="w-14 h-14 rounded-2xl overflow-hidden bg-gradient-to-br from-primary-100 to-primary-200 dark:from-primary-900/50 dark:to-primary-800/50 flex items-center justify-center shadow-inner">
-                {vendor?.logo_url ? (
-                  <img src={vendor.logo_url} alt={vendor.name} className="w-full h-full object-cover" />
-                ) : (
-                  <span className="text-xl font-bold text-primary-600 dark:text-primary-400">
-                    {split.vendor_name[0]}
-                  </span>
-                )}
-              </div>
-              {isCreatorVerified && (
-                <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-blue-500 flex items-center justify-center ring-2 ring-white dark:ring-slate-800 shadow-md" title="Verified Creator">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M9 12.75L11.25 15L15 9.75" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </span>
-              )}
-            </div>
-
-            {/* Title & Meta */}
-            <div className="flex-1 min-w-0 pr-8">
-              <h3 className="font-bold text-lg text-gray-900 dark:text-white truncate group-hover:text-primary-600 transition-colors">
-                {split.dish_name}
-              </h3>
-              <div className="flex items-center gap-2 mt-1">
-                <span className="inline-flex items-center gap-1 text-xs font-medium bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 px-2 py-0.5 rounded-md">
-                  <Store size={10} />
-                  {split.vendor_name}
-                </span>
-              </div>
-              <div className="text-xs text-gray-400 dark:text-gray-500 font-mono mt-1">
-                #{split.id.slice(-6).toUpperCase()}
-              </div>
-            </div>
-          </div>
+    <Modal title="Edit your split" onClose={onClose} locked={saving}>
+      <form onSubmit={submit}>
+        <p><b>{split.dish_name}</b> from {split.vendor_name}, {rs(split.total_price)} in total.</p>
+        <Choice label="People, including you" options={[2, 3, 4, 5, 6, 7, 8, 9, 10].filter(x => x >= countOf(split))} value={people} onChange={e => setPeople(e.target.value)} />
+        <div className="two">
+          <Field label="Date" type="date" required min={today()} value={date} onChange={e => setDate(e.target.value)} />
+          <Field label="Time" type="time" required value={time} onChange={e => setTime(e.target.value)} />
         </div>
-
-        {/* Perforated Divider - Already in CSS */}
-
-        {/* Bottom Section */}
-        <div className="pt-4 relative">
-          {/* Stats Row */}
-          <div className="flex items-center justify-between mb-4">
-            {/* Price Per Person */}
-            <div className="text-center">
-              <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider font-medium mb-0.5">
-                Per Person
-              </div>
-              <div className="text-2xl font-extrabold text-gray-900 dark:text-white">
-                ₹{Math.round(split.total_price / split.people_needed)}
-              </div>
-            </div>
-
-            {/* Progress Ring */}
-            <div className="relative">
-              <ProgressRing progress={progress} size={56} strokeWidth={5} />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <span className="text-sm font-bold text-gray-900 dark:text-white">
-                  {participantCount}/{split.people_needed}
-                </span>
-              </div>
-            </div>
-
-            {/* Time & Location */}
-            <div className="text-right">
-              <div className="flex items-center gap-1.5 text-sm font-medium text-gray-700 dark:text-gray-200 justify-end">
-                <Clock size={14} className="text-primary-500" />
-                {split.time_note}
-              </div>
-              {vendor && (
-                <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 justify-end mt-1.5">
-                  <MapPin size={12} className="text-gray-400 dark:text-gray-500" />
-                  <span className="truncate max-w-[140px]">{vendor.location}</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center justify-between pt-3 border-t border-gray-200 dark:border-gray-700">
-            {/* Creator/Admin Controls + Share */}
-            <div className="flex gap-2">
-              {/* Share Button - always visible */}
-              <button
-                onClick={async () => {
-                  const perPerson = Math.round(split.total_price / split.people_needed);
-                  const shareText = `🍽️ ${split.dish_name} at ${split.vendor_name} — ₹${perPerson}/person\nJoin my meal split on Food-Hunt!`;
-                  const shareUrl = `${window.location.origin}/splits`;
-                  const fullText = `${shareText}\n${shareUrl}`;
-
-                  // Always copy to clipboard
-                  await navigator.clipboard.writeText(fullText);
-
-                  // Also open native share sheet if available
-                  if (navigator.share) {
-                    try {
-                      await navigator.share({ title: `Food-Hunt: ${split.dish_name}`, text: shareText, url: shareUrl });
-                    } catch (e) { /* user cancelled */ }
-                  } else {
-                    alert('Copied to clipboard!');
-                  }
-                }}
-                className="p-2 text-gray-500 hover:text-primary-600 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors"
-                title="Share Split"
-              >
-                <Share2 size={18} />
-              </button>
-
-              {user && (split.creator_id === user.id || user.role === 'admin') && (
-                <>
-                  {!isClosed && split.creator_id === user.id && (
-                    <button
-                      onClick={() => onComplete(split)}
-                      className="p-2 text-accent-success hover:bg-green-50 dark:hover:bg-green-900/20 rounded-lg transition-colors"
-                      title="Mark as Complete"
-                    >
-                      <CheckSquare size={18} />
-                    </button>
-                  )}
-                  <button
-                    onClick={() => onDelete(split)}
-                    className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
-                    title="Delete Split"
-                  >
-                    <X size={18} />
-                  </button>
-                </>
-              )}
-            </div>
-
-            {/* Join/Leave/Request Buttons */}
-            <div>
-              {joined ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onLeave(split)}
-                  className="!border-red-300 !text-red-600 hover:!bg-red-50 dark:hover:!bg-red-900/20"
-                >
-                  Leave
-                </Button>
-              ) : !isClosed ? (
-                isRequested ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onCancelRequest(split.id)}
-                    className="!text-red-600"
-                  >
-                    Withdraw
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    onClick={() => onJoin(split.id)}
-                    disabled={isFull}
-                    rightIcon={<Ticket size={16} />}
-                  >
-                    {isFull ? 'Full' : 'Join Split'}
-                  </Button>
-                )
-              ) : (
-                <span className="px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-500 rounded-lg text-sm font-medium">
-                  Completed
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      </Card>
-    </div>
+        <p className="sumup" aria-live="polite">Each of you pays {rs(split.total_price / parseInt(people))}.</p>
+        <button className="btn wide" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+      </form>
+    </Modal>
   );
 };
 
@@ -597,28 +159,29 @@ const MealSplits: React.FC = () => {
   const { user, updateUser, isEmailVerified } = useAuth();
   const { permissionStatus, requestPermission } = usePushNotifications();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
   // TanStack Query: cached vendor data
   const { data: queriedVendors } = useVendors();
-  const queryClient = useQueryClient();
-
   const [splits, setSplits] = useState<MealSplit[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [myRequests, setMyRequests] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [msg, setMsg] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
 
   // Filter states
   const [filterVendor, setFilterVendor] = useState('');
+  const [prefill, setPrefill] = useState<Prefill | undefined>();
+  const [editing, setEditing] = useState<MealSplit | null>(null);
   const [filterDate, setFilterDate] = useState('');
   const [sortBy, setSortBy] = useState<'time' | 'price' | 'slots'>('time');
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [verifiedCreators, setVerifiedCreators] = useState<Set<string>>(new Set());
   const [nearMe, setNearMe] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
 
   // Location context for Near Me filter
-  const { userCoords, campusLocations, isGPSActive, startGPS } = useLocationCtx();
+  const { userCoords, campusLocations } = useLocationCtx();
   const locationMap = useMemo(() => buildLocationMap(campusLocations), [campusLocations]);
 
   // Confirmation modal states
@@ -637,6 +200,20 @@ const MealSplits: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, []);
+
+  // Links from chat mentions look like /splits?search=ABC123
+  useEffect(() => {
+    const search = params.get('search');
+    if (search) setFilterVendor(search);
+  }, [params]);
+
+  // "Split this order" on a vendor page lands here with the order filled in
+  useEffect(() => {
+    const order = (location.state as { create?: Prefill } | null)?.create;
+    if (!order || !queriedVendors) return;
+    if (user) { setPrefill(order); setIsModalOpen(true); } else setShowAuthModal(true);
+    navigate('/splits', { replace: true, state: null });
+  }, [location.state, queriedVendors]);
 
   const fetchData = async () => {
     const splitsRes = await api.splits.getAll(user?.id);
@@ -689,7 +266,8 @@ const MealSplits: React.FC = () => {
       const joined = user && participantIds.includes(user.id);
       if (isFull && !joined && split.creator_id !== user?.id) return false;
 
-      if (filterVendor && !split.vendor_name.toLowerCase().includes(filterVendor.toLowerCase())) {
+      const query = filterVendor.trim().toLowerCase();
+      if (query && !`${split.vendor_name} ${split.dish_name} ${codeOf(split)}`.toLowerCase().includes(query)) {
         return false;
       }
 
@@ -706,7 +284,7 @@ const MealSplits: React.FC = () => {
       if (userCoords && locationMap.size > 0) {
         const vendor = vendors.find(v => v.id === split.vendor_id);
         if (vendor) {
-          const coords = locationMap.get(vendor.location?.toLowerCase() || '');
+          const coords = locationMap.get(place(vendor.location).toLowerCase());
           if (coords) {
             distKm = haversineDistance(userCoords.latitude, userCoords.longitude, coords.latitude, coords.longitude);
           }
@@ -745,11 +323,10 @@ const MealSplits: React.FC = () => {
     }
     const res = await api.splits.requestJoin(id, user.id);
     if (res.success) {
-      setMsg(res.message);
+      notify.ok(res.message);
       fetchData();
-      setTimeout(() => setMsg(''), 3000);
     } else {
-      alert(res.message);
+      notify.bad(res.message);
     }
   };
 
@@ -759,8 +336,10 @@ const MealSplits: React.FC = () => {
     if (req) {
       const res = await api.splits.cancelRequest(req.id);
       if (res.success) {
-        setMsg("Request cancelled");
+        notify.ok('Request withdrawn.');
         fetchData();
+      } else {
+        notify.bad(res.message);
       }
     }
   };
@@ -770,19 +349,19 @@ const MealSplits: React.FC = () => {
     if (!user) return;
     const participantCount = split.participants_count ?? (split.participants || []).length;
     const confirmMsg = (split.creator_id === user.id && participantCount > 1)
-      ? 'Leaving will transfer ownership to the next member. Continue?'
-      : 'Are you sure you want to leave this split?';
+      ? 'You started this split, so it passes to the next person who joined.'
+      : 'Your spot opens up for someone else.';
     setPendingAction({ type: 'leave', split, message: confirmMsg });
   };
 
   // Show complete confirmation modal
   const handleComplete = (split: MealSplit) => {
-    setPendingAction({ type: 'complete', split, message: 'Mark this split as complete? This will close it.' });
+    setPendingAction({ type: 'complete', split, message: 'This closes the split for everyone in it.' });
   };
 
   // Show delete confirmation modal
   const handleDelete = (split: MealSplit) => {
-    setPendingAction({ type: 'delete', split, message: 'Are you sure you want to delete this split?' });
+    setPendingAction({ type: 'delete', split, message: 'It’s removed for everyone who joined. You can’t undo it.' });
   };
 
   // Execute the pending action
@@ -811,378 +390,194 @@ const MealSplits: React.FC = () => {
     setPendingAction(null);
 
     if (res?.success) {
-      setMsg(res.message);
+      notify.ok(res.message);
       fetchData();
-      setTimeout(() => setMsg(''), 3000);
     } else if (res) {
-      setMsg(res.message);
-      setTimeout(() => setMsg(''), 3000);
+      notify.bad(res.message);
     }
   };
 
-  const handleCreate = (dish: string, vendorId: string, vendorName: string, price: number, people: number, timeNote: string, splitTime: string) => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-
+  const handleCreate: CreateProps['onSubmit'] = async ({ dish, vendor, price, people, timeNote, splitTime }) => {
+    if (!user) { navigate('/login'); return false; }
     if (!isEmailVerified) {
-      alert("Please verify your email address to create a split.");
-      return;
+      notify.bad('Verify your email address first. We sent you a link when you signed up.');
+      return false;
     }
-
-    api.splits.create({
+    const res = await api.splits.create({
       creator_id: user.id,
       creator_name: user.name,
-      vendor_id: vendorId,
-      vendor_name: vendorName,
+      vendor_id: vendor.id,
+      vendor_name: vendor.name,
       dish_name: dish,
       total_price: price,
       people_needed: people,
       time_note: timeNote,
       split_time: splitTime,
-    }).then(res => {
-      if (res.success && res.data) {
-        updateUser({ ...user, active_split_id: res.data.id });
-        fetchData();
-        setIsModalOpen(false);
-      } else {
-        alert(res.message);
-      }
     });
+    if (!res.success || !res.data) { notify.bad(res.message); return false; }
+    updateUser({ ...user, active_split_id: res.data.id });
+    fetchData();
+    notify.ok('Your split is up.');
+    return true;
   };
 
-  const handleShare = async () => {
+  const handleEdit = async (people: number, when: Date) => {
+    if (!user || !editing) return false;
+    const res = await api.splits.update(editing.id, user.id, { people_needed: people, split_time: when.toISOString(), time_note: noteFor(when) });
+    if (!res.success) { notify.bad(res.message); return false; }
+    fetchData();
+    notify.ok('Split updated.');
+    return true;
+  };
+
+  const shareSplit = async (split: MealSplit) => {
+    const text = `${split.dish_name} at ${split.vendor_name}, ${rs(split.total_price / split.people_needed)} each. Join my meal split on Food-Hunt!`;
+    const url = `${window.location.origin}/splits?search=${codeOf(split)}`;
     if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'Food Hunt - Meal Splits',
-          text: 'Check out these meal splits on Food Hunt!',
-          url: window.location.href,
-        });
-      } catch (error) {
-        console.error('Error sharing:', error);
-      }
-    } else {
-      navigator.clipboard.writeText(window.location.href);
-      setMsg('Link copied to clipboard!');
-      setTimeout(() => setMsg(''), 3000);
+      try { await navigator.share({ title: `Food-Hunt: ${split.dish_name}`, text, url }); } catch { /* closed the share sheet */ }
+      return;
     }
+    await navigator.clipboard.writeText(`${text}\n${url}`);
+    notify.ok('Copied. Paste it anywhere to share.');
   };
 
-  if (loading) return <PageLoading message="Loading meal splits..." />;
+  const start = () => {
+    if (!user) { setShowAuthModal(true); return; }
+    setPrefill(undefined);
+    setIsModalOpen(true);
+  };
+
+  if (loading) return <PageLoading title="Who’s hungry?" message="Seeing who’s hungry…" />;
 
   const clearFilters = () => {
     setFilterVendor('');
     setFilterDate('');
     setSortBy('time');
     setNearMe(false);
+    setParams({});
   };
 
   return (
-    <div className="min-h-screen">
-      {/* Hero Header */}
-      <div className="relative overflow-hidden border-b border-gray-100 dark:border-gray-800">
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-0 right-0 w-96 h-96 bg-primary-500/10 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 left-1/4 w-64 h-64 bg-accent-sky/10 rounded-full blur-3xl" />
-        </div>
-
-        <div className="max-w-6xl mx-auto px-4 pt-12 pb-8 relative z-10">
-          {/* Notification Banner */}
-          {permissionStatus !== 'granted' && (
-            <div className="mb-6 glass dark:glass-dark rounded-2xl p-4 flex items-center justify-between shadow-lg">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-accent-sky/20 flex items-center justify-center text-accent-sky">
-                  <Sparkles size={20} />
-                </div>
-                <p className="font-medium text-sm text-gray-700 dark:text-gray-200">
-                  Enable notifications for instant meal split updates!
-                </p>
-              </div>
-              <Button variant="solid" size="sm" onClick={requestPermission}>
-                Enable
-              </Button>
-            </div>
-          )}
-
-          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 text-sm font-medium mb-4">
-            <Sparkles size={14} />
-            Split & Save Together
-          </span>
-          <h1 className="text-4xl font-extrabold text-gray-900 dark:text-white tracking-tight mb-2">
-            Meal <span className="text-primary-600">Splits</span>
-          </h1>
-          <p className="text-lg text-gray-600 dark:text-gray-300 max-w-xl">
-            Join forces with fellow foodies. Split the cost, share the joy, and enjoy premium meals.
-          </p>
-        </div>
-      </div>
-
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        {/* Search & Filter Bar */}
-        <div className="glass dark:glass-dark rounded-2xl p-3 sm:p-4 mb-6 sm:mb-8 shadow-lg">
-          <div className="flex items-center gap-2 sm:gap-4">
-            <div className="hidden sm:flex items-center gap-2 text-gray-500 dark:text-gray-400">
-              <Filter size={18} />
-              <span className="text-sm font-medium">Search</span>
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                <input
-                  type="text"
-                  placeholder="Search by vendor name..."
-                  className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-white dark:bg-slate-700 border border-gray-200 dark:border-gray-500 text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
-                  value={filterVendor}
-                  onChange={e => setFilterVendor(e.target.value)}
-                />
-              </div>
-            </div>
+    <>
+      <Band>
+        <div className="row"><h1 className="big">Who’s hungry?</h1><button className="btn" onClick={start}>Start a split</button></div>
+        <div className={`finder ${unfolded ? 'unfolded' : ''}`}>
+        <div className="filters">
+          <div className="field">
+            <label htmlFor="sq">Dish, stall or code</label>
+            <input id="sq" type="search" autoComplete="off" placeholder="Try momos" value={filterVendor} onChange={e => setFilterVendor(e.target.value)} />
           </div>
-
-          {/* Action buttons row */}
-          <div className="flex items-center gap-2 sm:gap-3 mt-3 overflow-x-auto scrollbar-hide">
-
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setIsFilterOpen(true)}
-              leftIcon={<Filter size={16} />}
-              className="!bg-white dark:!bg-slate-700 border border-gray-200 dark:border-gray-500 flex-shrink-0"
-            >
-              Filters
-            </Button>
-
-            <Button
-              size="sm"
-              onClick={() => {
-                if (!user) setShowAuthModal(true);
-                else setIsModalOpen(true);
-              }}
-              leftIcon={<PlusCircle size={18} />}
-            >
-              Start a Split
-            </Button>
-
-            <div className="flex-shrink-0">
-
-            <button
-              onClick={() => {
-                if (!nearMe && !isGPSActive && !userCoords) startGPS();
-                setNearMe(!nearMe);
-              }}
-              className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 rounded-xl text-sm font-medium transition-all border flex-shrink-0 ${
-                nearMe
-                  ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
-                  : 'bg-white dark:bg-slate-700 border-gray-200 dark:border-gray-500 text-gray-700 dark:text-gray-200 hover:border-blue-300'
-              }`}
-            >
-              <Navigation size={15} className={nearMe ? 'text-blue-500 animate-pulse' : 'text-gray-400'} />
-              Near Me
-            </button>
-            </div>
-
-            {(filterVendor || filterDate || nearMe) && (
-              <button
-                onClick={clearFilters}
-                className="text-sm text-primary-600 hover:text-primary-700 font-medium whitespace-nowrap flex-shrink-0"
-              >
-                Clear All
-              </button>
-            )}
-          </div>
+          <button className="btn line foldbtn" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>Filters{Number(!!filterDate) + Number(nearMe) ? ` (${Number(!!filterDate) + Number(nearMe)})` : ''}</button>
+          <div className="fold"><Field label="Day" type="date" min={today()} value={filterDate} onChange={e => setFilterDate(e.target.value)} /></div>
+          <div className="fold"><Choice label="Sort by" value={sortBy} options={[['time', 'Soonest first'], ['price', 'Cheapest share'], ['slots', 'Most spots open']]} onChange={e => setSortBy(e.target.value as 'time' | 'price' | 'slots')} /></div>
         </div>
+        <div className="under fold">
+          <label className="check"><input type="checkbox" checked={nearMe} onChange={e => setNearMe(e.target.checked)} /> Within 1 km of me</label>
+          <LocationSelector onPick={() => setNearMe(true)} />
+        </div>
+        </div>
+      </Band>
 
-        {/* Success Message */}
-        {msg && (
-          <div className="mb-6 p-4 glass rounded-2xl flex items-center gap-3 animate-slide-up shadow-lg border-l-4 border-accent-success">
-            <div className="w-8 h-8 rounded-full bg-accent-success/20 flex items-center justify-center text-accent-success">
-              <Sparkles size={16} />
-            </div>
-            <span className="font-medium text-gray-700 dark:text-gray-200">{msg}</span>
-          </div>
+      <div className="pad">
+        {permissionStatus === 'default' && (
+          <p className="nudge">Get a ping when someone joins or messages you. <button onClick={requestPermission}>Turn on notifications</button></p>
+        )}
+        {(filterVendor || filterDate || nearMe) && (
+          <div className="row tally"><p className="soft" aria-live="polite">{filteredSplits.length} {filteredSplits.length === 1 ? 'split' : 'splits'}{nearMe && !userCoords ? '. Tell us where you are to see splits near you.' : ''}</p><button className="plain" onClick={clearFilters}>Clear filters</button></div>
         )}
 
-        {/* Splits Grid */}
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {filteredSplits.map(split => (
-            <MealSplitCard
-              key={split.id}
-              split={split}
-              vendor={vendors.find(v => v.id === split.vendor_id)}
-              user={user}
-              isRequested={myRequests.includes(split.id)}
-              onJoin={handleRequestJoin}
-              onCancelRequest={handleCancelRequest}
-              onLeave={handleLeave}
-              onComplete={handleComplete}
-              onDelete={handleDelete}
-              isCreatorVerified={verifiedCreators.has(split.creator_id)}
-            />
-          ))}
+        <div className="bills">
+          {filteredSplits.map(split => {
+            const vendor = vendors.find(v => v.id === split.vendor_id);
+            const ids = (split.participants || []).map(p => p.user_id);
+            const mine = !!user && split.creator_id === user.id;
+            const joined = !!user && ids.includes(user.id);
+            const requested = myRequests.includes(split.id) && !joined;
+            // Whoever started it sits first
+            const seats = [...ids].sort((a, b) => Number(b === split.creator_id) - Number(a === split.creator_id));
+            const open = Math.max(0, split.people_needed - seats.length - (requested ? 1 : 0));
+            const full = seats.length >= split.people_needed;
 
-          {filteredSplits.length === 0 && (
-            <div className="col-span-full">
-              <Card variant="glass" className="flex flex-col items-center justify-center py-16 text-center">
-                <div className="w-20 h-20 rounded-3xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center mb-6 text-gray-300 dark:text-gray-600">
-                  <Users size={40} />
+            return (
+              <article className="bill" key={split.id}>
+                <time dateTime={split.split_time}>{split.split_time ? <>{clock(split.split_time)}<small>{nearDay(split.split_time)}</small></> : split.time_note}</time>
+                <div>
+                  <h2 className="mid">{split.dish_name}</h2>
+                  <p>
+                    <Link to={`/vendors/${split.vendor_id}`}>{split.vendor_name}</Link>{vendor && `, ${place(vendor.location)}`}{split._distKm < Infinity && `, ${formatDistance(split._distKm)} away`}. {rs(split.total_price)} in total.
+                  </p>
+                  <div className="seats">
+                    {/* Splits are anonymous: names only appear in the chat that opens when someone asks to join */}
+                    {seats.map(id => id === user?.id
+                      ? <div className="seat cut you" key={id}>You</div>
+                      : <div className="seat cut" key={id}>{id === split.creator_id ? 'Host' : 'Taken'}{verifiedCreators.has(id) && <> <VerifiedBadge size={16} /></>}</div>)}
+                    {requested && <div className="seat cut you">You, waiting</div>}
+                    {Array.from({ length: open }, (_, i) => <div className="seat open cut" key={i}>Open</div>)}
+                  </div>
+                  <p className="mini">
+                    <button className="plain" onClick={() => shareSplit(split)}>Share</button>
+                    {mine && <button className="plain" onClick={() => setEditing(split)}>Edit</button>}
+                    {mine && joined && <button className="plain" onClick={() => handleLeave(split)}>Leave</button>}
+                    {(mine || user?.role === 'admin') && <button className="plain" onClick={() => handleDelete(split)}>Cancel split</button>}
+                    <span className="soft">Code {codeOf(split)}</span>
+                  </p>
                 </div>
-                <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">No Active Splits</h3>
-                <p className="text-gray-500 dark:text-gray-400 mb-6 max-w-sm">
-                  Be the first to start a delicious group meal adventure!
-                </p>
-                <Button
-                  onClick={() => {
-                    if (!user) setShowAuthModal(true);
-                    else setIsModalOpen(true);
-                  }}
-                  leftIcon={<PlusCircle size={20} />}
-                >
-                  Create a Split
-                </Button>
-              </Card>
+                <div className="each">
+                  <p><b className="num">{rs(split.total_price / split.people_needed)}</b>each</p>
+                  {mine ? <button className="btn" onClick={() => handleComplete(split)}>Mark as done</button>
+                    : joined ? <button className="btn line" onClick={() => handleLeave(split)}>Leave</button>
+                    : requested ? <button className="btn line" onClick={() => handleCancelRequest(split.id)}>Withdraw</button>
+                    : <button className="btn" disabled={full} onClick={() => handleRequestJoin(split.id)}>{full ? 'Full' : 'Ask to join'}</button>}
+                </div>
+              </article>
+            );
+          })}
+          {filteredSplits.length === 0 && (
+            <div className="empty">
+              <h2 className="mid">{splits.some(x => !x.is_closed) ? 'No splits match that' : 'No one’s splitting yet'}</h2>
+              <p>Start one and someone nearby can join you.</p>
+              <button className="btn" onClick={start}>Start a split</button>
             </div>
           )}
         </div>
-
-        {/* How It Works Section */}
-        <div className="mt-16">
-          <Card variant="glass" padding="lg" hover={false} className="overflow-hidden">
-            <div className="relative z-10">
-              <div className="text-center mb-10">
-                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 text-sm font-medium mb-4">
-                  <Sparkles size={14} />
-                  Getting Started
-                </span>
-                <h2 className="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white">
-                  How It Works
-                </h2>
-              </div>
-
-              <div className="grid md:grid-cols-3 gap-8">
-                {[
-                  { num: 1, title: 'Find a Split', desc: 'Browse available meal splits or create your own for a dish you want.' },
-                  { num: 2, title: 'Join & Connect', desc: 'Click "Join Split" to connect with others interested in the same meal.' },
-                  { num: 3, title: 'Share & Save', desc: 'Split the cost, enjoy great food, and save money while making friends!' },
-                ].map((step, i) => (
-                  <div key={step.num} className="text-center group">
-                    <div
-                      className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-primary-500 to-primary-600 flex items-center justify-center text-white font-bold text-xl mb-6 shadow-lg group-hover:scale-110 group-hover:shadow-glow-primary transition-all duration-300"
-                      style={{ animationDelay: `${i * 0.1} s` }}
-                    >
-                      {step.num}
-                    </div>
-                    <h3 className="font-bold text-lg text-gray-900 dark:text-white mb-2">{step.title}</h3>
-                    <p className="text-gray-500 dark:text-gray-400 text-sm leading-relaxed px-4">{step.desc}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Background decoration */}
-            <div className="absolute top-0 right-0 w-64 h-64 bg-primary-500/5 rounded-full blur-3xl -mr-32 -mt-32" />
-            <div className="absolute bottom-0 left-0 w-48 h-48 bg-accent-sky/5 rounded-full blur-3xl -ml-24 -mb-24" />
-          </Card>
-        </div>
       </div>
 
-      {/* Filter Modal */}
-      {isFilterOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="glass dark:glass-dark rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col">
-            <div className="p-5 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center sticky top-0 bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm z-10 rounded-t-2xl">
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white">Filters</h3>
-              <button onClick={() => setIsFilterOpen(false)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors">
-                <X size={20} className="text-gray-500" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-6">
-              {/* Date Filter */}
-              <div>
-                <h4 className="font-semibold text-gray-900 dark:text-white mb-3">Date</h4>
-                <div className="relative">
-                  <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                  <input
-                    type="date"
-                    value={filterDate}
-                    onChange={(e) => setFilterDate(e.target.value)}
-                    className="w-full pl-10 pr-4 py-3 text-sm rounded-xl bg-white dark:bg-slate-700 border border-gray-200 dark:border-gray-600 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
-                  />
-                </div>
-              </div>
-
-              {/* Sort Options */}
-              <div>
-                <h4 className="font-semibold text-gray-900 dark:text-white mb-3">Sort By</h4>
-                <div className="space-y-2">
-                  {[
-                    { label: 'Time (Soonest First)', value: 'time' },
-                    { label: 'Price (Lowest First)', value: 'price' },
-                    { label: 'Spots Available', value: 'slots' },
-                  ].map((option) => (
-                    <label key={option.value} className="flex items-center gap-3 p-3 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-slate-700/50 cursor-pointer transition-colors">
-                      <input
-                        type="radio"
-                        name="sort"
-                        className="w-4 h-4 text-primary-600 focus:ring-primary-500"
-                        checked={sortBy === option.value}
-                        onChange={() => setSortBy(option.value as 'time' | 'price' | 'slots')}
-                      />
-                      <span className="text-gray-700 dark:text-gray-300">{option.label}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="p-5 border-t border-gray-200 dark:border-gray-700 sticky bottom-0 bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm z-10 flex gap-3 rounded-b-2xl">
-              <Button variant="ghost" className="flex-1" onClick={() => { clearFilters(); setIsFilterOpen(false); }}>
-                Clear All
-              </Button>
-              <Button className="flex-1" onClick={() => setIsFilterOpen(false)}>
-                Apply Filters
-              </Button>
-            </div>
-          </div>
+      <section className="how fix" aria-labelledby="how">
+        <div className="pad">
+          <h2 className="big" id="how">How it works</h2>
+          <ol>
+            <li><b aria-hidden="true">1</b><div><h3 className="small">Find a split</h3><p>Pick one that’s going, or start your own for a dish you want.</p></div></li>
+            <li><b aria-hidden="true">2</b><div><h3 className="small">Ask to join</h3><p>No names are shown here. A chat opens with the host, and they say yes or no.</p></div></li>
+            <li><b aria-hidden="true">3</b><div><h3 className="small">Share and save</h3><p>Meet at the stall, share the food, and each pay your part.</p></div></li>
+          </ol>
         </div>
-      )}
+      </section>
 
-      {/* Create Split Modal */}
-      {isModalOpen && (
-        <CreateSplitModal
-          isOpen={isModalOpen}
-          onClose={() => setIsModalOpen(false)}
-          onSubmit={handleCreate}
-          vendors={vendors}
-        />
-      )}
+      {isModalOpen && <CreateSplitModal onClose={() => setIsModalOpen(false)} onSubmit={handleCreate} vendors={vendors} prefill={prefill} />}
+      {editing && <EditSplitModal split={editing} onClose={() => setEditing(null)} onSave={handleEdit} />}
 
       <ConfirmationModal
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
         onConfirm={() => { setShowAuthModal(false); navigate('/login'); }}
-        title="Login Required"
-        message="Please sign in to access your inbox and chat with other foodies."
-        confirmText="Sign In"
+        title="Sign in first"
+        message="You need an account to start or join a split, so you can chat and plan the meal."
+        confirmText="Sign in"
+        cancelText="Not now"
         variant="default"
       />
-
-      {/* Leave/Delete/Complete Confirmation Modal */}
       <ConfirmationModal
         isOpen={!!pendingAction}
         onClose={() => setPendingAction(null)}
         onConfirm={executeAction}
-        title={pendingAction?.type === 'delete' ? 'Delete Split' : pendingAction?.type === 'leave' ? 'Leave Split' : 'Complete Split'}
+        title={pendingAction?.type === 'delete' ? 'Cancel this split?' : pendingAction?.type === 'leave' ? 'Leave this split?' : 'All done?'}
         message={pendingAction?.message || ''}
-        confirmText={pendingAction?.type === 'delete' ? 'Delete' : pendingAction?.type === 'leave' ? 'Leave' : 'Mark Complete'}
-        cancelText="Cancel"
-        variant={pendingAction?.type === 'delete' ? 'danger' : 'warning'}
+        confirmText={pendingAction?.type === 'delete' ? 'Cancel split' : pendingAction?.type === 'leave' ? 'Leave split' : 'Mark as done'}
+        cancelText="Go back"
+        variant={pendingAction?.type === 'complete' ? 'default' : 'danger'}
         isLoading={actionLoading}
       />
-    </div>
+    </>
   );
 };
 

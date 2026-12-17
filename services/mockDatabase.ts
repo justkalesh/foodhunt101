@@ -132,17 +132,33 @@ const recalculateVendorStats = async (vendorId: string) => {
  * @returns A popularity score from 0-100
  */
 const calculatePopularity = async (vendorId: string, ratingAvg: number, ratingCount: number): Promise<number> => {
-  // RatingScore: Normalize rating (0-5) to a 0-100 scale
-  const ratingScore = (ratingAvg / 5) * 100;
-
   // EngagementScore: Count meal splits for this vendor
   const { count: splitCount } = await supabase
     .from('meal_splits')
     .select('*', { count: 'exact', head: true })
     .eq('vendor_id', vendorId);
 
+  return popularityScore(ratingAvg, ratingCount, splitCount || 0);
+};
+
+/** How many splits each vendor has had, read in pages because the API returns at most 1000 rows per request */
+const countSplitsByVendor = async (): Promise<Record<string, number>> => {
+  const PAGE = 1000;
+  const counts: Record<string, number> = {};
+  for (let from = 0; ; from += PAGE) {
+    const { data } = await supabase.from('meal_splits').select('vendor_id').order('id').range(from, from + PAGE - 1);
+    for (const row of data || []) counts[row.vendor_id] = (counts[row.vendor_id] || 0) + 1;
+    if (!data || data.length < PAGE) return counts;
+  }
+};
+
+/** The formula itself, described above calculatePopularity */
+const popularityScore = (ratingAvg: number, ratingCount: number, splitCount: number): number => {
+  // RatingScore: Normalize rating (0-5) to a 0-100 scale
+  const ratingScore = (ratingAvg / 5) * 100;
+
   // Reviews worth 5 points each, splits worth 10 points each, capped at 100
-  const engagementScore = Math.min(100, (ratingCount * 5) + ((splitCount || 0) * 10));
+  const engagementScore = Math.min(100, (ratingCount * 5) + (splitCount * 10));
 
   // Final popularity: 40% rating + 60% engagement
   const popularity = Math.round((ratingScore * 0.4) + (engagementScore * 0.6));
@@ -346,15 +362,18 @@ export const api = {
   vendors: {
     getAll: async (): Promise<GenericResponse<Vendor[]>> => {
       try {
-        const { data, error } = await supabase
-          .from('vendors')
-          .select('*')
-          .order('is_featured', { ascending: false })
-          .order('sort_order', { ascending: true });
+        // Vendors, all reviews (for accurate averages) and split counts, side by side
+        const [{ data, error }, { data: allReviews }, splitCounts] = await Promise.all([
+          supabase
+            .from('vendors')
+            .select('*')
+            .order('is_featured', { ascending: false })
+            .order('sort_order', { ascending: true }),
+          supabase.from('reviews').select('vendor_id, rating'),
+          countSplitsByVendor(),
+        ]);
         if (error) throw error;
 
-        // Fetch all reviews to compute accurate rating averages
-        const { data: allReviews } = await supabase.from('reviews').select('vendor_id, rating');
         const ratingMap: Record<string, { sum: number; count: number }> = {};
         if (allReviews) {
           for (const review of allReviews) {
@@ -367,25 +386,19 @@ export const api = {
         }
 
         // Calculate dynamic popularity for each vendor
-        const vendorsWithPopularity = await Promise.all(
-          (data || []).map(async (vendor: any) => {
+        const vendorsWithPopularity = (data || []).map((vendor: any) => {
             const reviewData = ratingMap[vendor.id];
             const ratingAvg = reviewData ? reviewData.sum / reviewData.count : 0;
             const ratingCount = reviewData ? reviewData.count : 0;
 
-            const popularity = await calculatePopularity(
-              vendor.id,
-              ratingAvg,
-              ratingCount
-            );
+            const popularity = popularityScore(ratingAvg, ratingCount, splitCounts[vendor.id] || 0);
             return {
               ...vendor,
               rating_avg: Math.round(ratingAvg * 10) / 10, // Round to 1 decimal
               rating_count: ratingCount,
               popularity_score: popularity
             } as Vendor;
-          })
-        );
+          });
 
         return { success: true, message: 'Fetched vendors.', data: vendorsWithPopularity };
       } catch (error: any) {
@@ -733,9 +746,9 @@ export const api = {
         // 4. Send Automated Message to Creator
         const splitTimeDate = new Date(split.split_time || new Date());
         const formattedTime = splitTimeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const formattedDate = splitTimeDate.toLocaleDateString();
+        const formattedDate = splitTimeDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }); // 4/12 reads as April or December
 
-        const content = `Hii, I'd like to join your split of ${split.dish_name} from ${split.vendor_name} at ${formattedDate} ${formattedTime}.`;
+        const content = `Hii, I'd like to join your split of ${split.dish_name} from ${split.vendor_name} on ${formattedDate} at ${formattedTime}.`;
         const chatId = [userId, split.creator_id].sort().join('_');
 
         const { data: existingChat } = await supabase.from('conversations').select('id').eq('id', chatId).maybeSingle();

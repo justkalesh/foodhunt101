@@ -1,113 +1,85 @@
 import { useState, useEffect, useCallback } from 'react';
 
-// Module-level variable shared across all hook instances
-let deferredPrompt: any = null;
-
 const DISMISS_KEY = 'fh_install_dismissed_at';
-const DISMISS_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const INSTALLED_KEY = 'fh_installed';
+const DISMISS_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // ask again after 7 days
+const MANUAL_AFTER_MS = 4000;
 
-function isDismissed(): boolean {
-  try {
-    const dismissedAt = Number(localStorage.getItem(DISMISS_KEY));
-    return !!dismissedAt && Date.now() - dismissedAt < DISMISS_DURATION_MS;
-  } catch {
-    return false;
-  }
-}
+const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const write = (key: string, value: string | null) => {
+  try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch { /* storage blocked */ }
+};
 
-function setDismissed(): void {
-  try {
-    localStorage.setItem(DISMISS_KEY, String(Date.now()));
-  } catch {
-    // Storage full or blocked — ignore
-  }
-}
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+const isNativeApp = () => !!(window as any).Capacitor?.isNativePlatform?.();
+// iPads say they are Macs, but Macs have no touch screen
+const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/i.test(navigator.userAgent);
+// Browsers inside other apps can't install anything
+const isInsideApp = /Instagram|FBAN|FBAV|FB_IAB|LinkedInApp|Snapchat|; wv\)/i.test(navigator.userAgent);
 
-function getIsStandalone(): boolean {
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    (window.navigator as any).standalone === true
-  );
-}
+/**
+ * button: the browser can install it for us
+ * ios / android: show the steps, because the browser has no install button we can call
+ * open: they are inside another app's browser and have to leave it first
+ */
+export type InstallWay = 'button' | 'ios' | 'android' | 'open';
 
-function getIsIOS(): boolean {
-  return /iPhone|iPad|iPod/i.test(navigator.userAgent) && !(window as any).MSStream;
-}
+// The browser offers the install once, often before React has started, so listen from the moment this file loads
+let offer: any = null;
+const listeners = new Set<() => void>();
+const tell = () => listeners.forEach(f => f());
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  offer = e;
+  write(INSTALLED_KEY, null); // only offered when it isn't installed
+  tell();
+});
+window.addEventListener('appinstalled', () => {
+  offer = null;
+  write(INSTALLED_KEY, 'true');
+  tell();
+});
 
 export function useInstallPrompt() {
-  const [isInstallable, setIsInstallable] = useState(false);
-  const [isInstalled, setIsInstalled] = useState(getIsStandalone);
-  const [isIOS, setIsIOS] = useState(false);
-  const [dismissed, setDismissedState] = useState(isDismissed);
+  const [, refresh] = useState(0);
+  const [waited, setWaited] = useState(false);
 
   useEffect(() => {
-    // Already running as installed PWA — nothing to show
-    if (getIsStandalone()) {
-      setIsInstalled(true);
-      return;
-    }
-
-    setIsIOS(getIsIOS());
-
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      setIsInstallable(true);
-    };
-
-    const handleAppInstalled = () => {
-      deferredPrompt = null;
-      setIsInstalled(true);
-      setIsInstallable(false);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', handleAppInstalled);
-
-    // If event already fired before hook mounted
-    if (deferredPrompt) {
-      setIsInstallable(true);
-    }
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-    };
-  }, []);
-
-  const promptInstall = useCallback(async (): Promise<boolean> => {
-    if (!deferredPrompt) return false;
-    try {
-      deferredPrompt.prompt();
-      const result = await deferredPrompt.userChoice;
-      if (result.outcome === 'accepted') {
-        setIsInstalled(true);
-        setIsInstallable(false);
-      }
-      deferredPrompt = null;
-      return result.outcome === 'accepted';
-    } catch {
-      return false;
-    }
+    if (isStandalone()) write(INSTALLED_KEY, 'true'); // so the browser version knows too
+    const update = () => refresh(n => n + 1);
+    listeners.add(update);
+    const timer = setTimeout(() => setWaited(true), MANUAL_AFTER_MS);
+    return () => { listeners.delete(update); clearTimeout(timer); };
   }, []);
 
   const dismiss = useCallback(() => {
-    setDismissed();
-    setDismissedState(true);
+    write(DISMISS_KEY, String(Date.now()));
+    tell();
   }, []);
 
-  // Show the popup if:
-  // - Not already installed as PWA
-  // - Not dismissed within the last 7 days
-  // - The browser can actually install it (or it's iOS, where we show manual steps)
-  const shouldShowPopup = !isInstalled && !dismissed && (isInstallable || isIOS);
+  const install = useCallback(async () => {
+    const prompt = offer;
+    offer = null; // each offer works once
+    try {
+      prompt?.prompt();
+      if ((await prompt?.userChoice)?.outcome === 'accepted') write(INSTALLED_KEY, 'true');
+      else write(DISMISS_KEY, String(Date.now()));
+    } catch { write(DISMISS_KEY, String(Date.now())); }
+    tell();
+  }, []);
 
-  return {
-    isInstallable,
-    isInstalled,
-    isIOS,
-    shouldShowPopup,
-    promptInstall,
-    dismiss,
-  };
+  const dismissedAt = Number(read(DISMISS_KEY));
+  const snoozed = !!dismissedAt && Date.now() - dismissedAt < DISMISS_DURATION_MS;
+
+  let way: InstallWay | null = null;
+  if (!isStandalone() && !isNativeApp() && !snoozed) {
+    if (offer) way = 'button';
+    else if (read(INSTALLED_KEY)) way = null;
+    else if (isInsideApp && (isIOS || isAndroid)) way = 'open';
+    else if (isIOS) way = 'ios';
+    else if (isAndroid && waited) way = 'android'; // gave the browser time to make its own offer
+  }
+  return { way, isIOS, install, dismiss };
 }

@@ -153,7 +153,7 @@ All reusable primitives are in the [ui/](file:///c:/Important/Code/Food-hunt-mas
 | Component | Purpose |
 | --- | --- |
 | [Chatbot](file:///c:/Important/Code/Food-hunt-master/components/Chatbot.tsx) | Floating AI assistant widget (FoodieBot) |
-| [AadhaarVerification](file:///c:/Important/Code/Food-hunt-master/components/AadhaarVerification.tsx) | Identity verification flow with OTP |
+| [CollegeEmailVerification](file:///c:/Important/Code/Food-hunt-master/components/CollegeEmailVerification.tsx) | Student check with a code sent to an @lpu.in email |
 | [LocationSelector](file:///c:/Important/Code/Food-hunt-master/components/LocationSelector.tsx) | Campus location picker with map integration |
 
 ---

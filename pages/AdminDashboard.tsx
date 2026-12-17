@@ -1,28 +1,22 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { api, syncAllVendorRatings } from "../services/mockDatabase";
+import { syncAllVendorRatings } from "../services/mockDatabase";
 import { UserRole } from "../types";
-import {
-  Shield,
-  Users,
-  Store,
-  Star,
-  RefreshCw,
-  LayoutDashboard,
-} from "lucide-react";
+import Band from "../components/Band";
 import { PageLoading } from "../components/ui/LoadingSpinner";
 import ConfirmationModal from "../components/ui/ConfirmationModal";
 import { useAdminStats } from "../hooks/useAdmin";
-
-// Import the sub-components (Assuming you can refactor AdminVendors/AdminUsers to be exported components,
-// or we lazily render them here. For now, I will build the TAB SHELL).
-// Ideally, you should update AdminVendors.tsx to export a component we can use here,
-// or simply iframe/mount them. A better approach for a "Single View" is to have them as components.
-import AdminVendors from "./AdminVendors"; // You might need to adjust imports
+import { useVendors } from "../hooks/useVendors";
+import { hasOwnPhoto } from "../components/Stall";
+import { usePageMeta } from "../hooks/usePageMeta";
+import AdminVendors from "./AdminVendors";
 import AdminUsers from "./AdminUsers";
 
-const AdminDashboard: React.FC = () => {
+type Tab = "overview" | "vendors" | "users";
+
+const AdminDashboard: React.FC<{ tab?: Tab }> = ({ tab = "overview" }) => {
+  usePageMeta({ title: "Admin — Food-Hunt", description: "Manage vendors and users.", canonicalPath: "/admin", noIndex: true });
   const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
 
@@ -34,12 +28,10 @@ const AdminDashboard: React.FC = () => {
     totalReviews: statsData?.reviews || 0,
   };
 
-  const [activeTab, setActiveTab] = useState<"overview" | "vendors" | "users">(
-    "overview",
-  );
   const [showSyncModal, setShowSyncModal] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
+  const { data: vendors = [] } = useVendors();
 
   useEffect(() => {
     if (authLoading) return;
@@ -56,8 +48,7 @@ const AdminDashboard: React.FC = () => {
     setActionLoading(true);
     const res = await syncAllVendorRatings();
     setActionLoading(false);
-    // @ts-ignore
-    setSyncResult(res.message || "Ratings synced successfully!");
+    setSyncResult(res.message);
   };
 
   const closeSyncModal = () => {
@@ -65,163 +56,63 @@ const AdminDashboard: React.FC = () => {
     setSyncResult(null);
   };
 
-  if (loading) return <PageLoading message="Initializing Command Centre..." />;
+  if (loading) return <PageLoading message="Opening the command centre…" />;
+
+  const gaps: [number, string][] = [
+    [vendors.filter((v) => !hasOwnPhoto(v)).length, "don’t have an uploaded photo of their sign"],
+    [vendors.filter((v) => !/\d{6}/.test(v.contact_number || "")).length, "have no phone number"],
+    [vendors.filter((v) => !v.description).length, "have no description"],
+    [vendors.filter((v) => !v.maps_url).length, "have no map link"],
+    [vendors.filter((v) => !v.rating_count).length, "have no reviews yet"],
+  ];
 
   return (
-    <div className="relative min-h-screen bg-gray-50 dark:bg-dark-900 overflow-hidden transition-colors duration-300">
-      {/* Glass Blob Background */}
-      <div className="absolute top-0 right-0 w-96 h-96 bg-primary-500/10 rounded-full blur-3xl -mr-32 -mt-32 pointer-events-none" />
-      <div className="absolute bottom-0 left-0 w-64 h-64 bg-primary-500/5 rounded-full blur-3xl -ml-24 -mb-24 pointer-events-none" />
-
-      <div className="max-w-7xl mx-auto px-4 py-8 relative z-10">
-        {/* Header & Actions */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-          <div className="flex items-center gap-3">
-            <div className="bg-gradient-to-br from-primary-600 to-orange-600 p-3 rounded-2xl shadow-lg shadow-primary-500/20 text-white">
-              <Shield size={28} />
-            </div>
-            <div>
-              <h1 className="text-3xl font-extrabold tracking-tight">
-                Command Centre
-              </h1>
-              <p className="text-gray-500 dark:text-gray-400 text-sm">
-                System Overview & Controls
-              </p>
-            </div>
-          </div>
-
-          <div className="flex gap-2">
-            <button
-              onClick={() => setShowSyncModal(true)}
-              className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-gray-600 dark:text-gray-300 px-4 py-2 rounded-xl hover:bg-gray-50 dark:hover:bg-slate-800 transition shadow-sm font-medium text-sm"
-            >
-              <RefreshCw size={16} /> Sync
-            </button>
-          </div>
+    <>
+      <Band>
+        <div className="row">
+          <h1 className="big">Command centre</h1>
+          <button className="btn" onClick={() => setShowSyncModal(true)}>Sync ratings</button>
         </div>
+        <nav className="chips acts" aria-label="Admin sections">
+          {([["overview", "/admin", "Overview"], ["vendors", "/admin/vendors", "Vendors"], ["users", "/admin/users", "Users"]] as const).map(([id, to, name]) => (
+            <Link key={id} to={to} aria-current={tab === id ? "page" : undefined}>{name}</Link>
+          ))}
+        </nav>
+      </Band>
 
-        {/* Tab Switcher (Pill Shape) */}
-        <div className="flex justify-center mb-10">
-          <div className="bg-white dark:bg-slate-900 p-1.5 rounded-full border border-gray-200 dark:border-slate-800 shadow-sm inline-flex">
-            {[
-              { id: "overview", label: "Overview", icon: LayoutDashboard },
-              { id: "vendors", label: "Vendors", icon: Store },
-              { id: "users", label: "Users", icon: Users },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
-                className={`flex items-center gap-2 px-6 py-2.5 rounded-full font-medium transition-all duration-300 ${
-                  activeTab === tab.id
-                    ? "bg-primary-600 text-white shadow-md"
-                    : "text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-slate-800"
-                }`}
-              >
-                <tab.icon size={18} />
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Content Area */}
-        <div className="animate-fade-in">
-          {activeTab === "overview" && (
-            <>
-              {/* Stats Cards */}
-              <div className="grid md:grid-cols-3 gap-6 mb-8">
-                <StatsCard
-                  label="Total Users"
-                  value={stats.totalUsers}
-                  icon={Users}
-                  color="blue"
-                />
-                <StatsCard
-                  label="Active Vendors"
-                  value={stats.totalVendors}
-                  icon={Store}
-                  color="orange"
-                />
-                <StatsCard
-                  label="Total Reviews"
-                  value={stats.totalReviews}
-                  icon={Star}
-                  color="yellow"
-                />
-              </div>
-
-              <div className="bg-gradient-to-br from-primary-900 to-slate-900 rounded-3xl p-10 text-white relative overflow-hidden shadow-2xl">
-                <div className="absolute top-0 right-0 w-64 h-64 bg-primary-500/20 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>
-                <div className="relative z-10 max-w-2xl">
-                  <h2 className="text-2xl font-bold mb-4">
-                    Welcome back, Admin
-                  </h2>
-                  <p className="text-primary-100 leading-relaxed mb-6">
-                    You are in full control. Use the tabs above to manage the
-                    platform's ecosystem. Ensure menu accuracy and monitor user
-                    activity to keep the campus hungry and happy.
-                  </p>
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* MOUNTING SUB-PAGES DIRECTLY */}
-          {activeTab === "vendors" && (
-            <div className="bg-gradient-to-br from-white to-orange-50/50 dark:bg-none dark:bg-dark-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden">
-              <AdminVendors />
-            </div>
-          )}
-
-          {activeTab === "users" && (
-            <div className="bg-gradient-to-br from-white to-orange-50/50 dark:bg-none dark:bg-dark-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden">
-              <AdminUsers />
-            </div>
-          )}
-        </div>
+      <div className="pad tablewrap">
+        {tab === "overview" && (
+          <>
+            <dl className="facts">
+              <div><dt>Users</dt><dd className="num">{stats.totalUsers}</dd></div>
+              <div><dt>Active vendors</dt><dd className="num">{stats.totalVendors}</dd></div>
+              <div><dt>Reviews</dt><dd className="num">{stats.totalReviews}</dd></div>
+            </dl>
+            <h2 className="mid" style={{ marginTop: 28 }}>Needs a look</h2>
+            <ul className="list">
+              {gaps.filter(([n]) => n > 0).map(([n, text]) => (
+                <li key={text}><span><b className="num">{n}</b> of {vendors.length} stalls {text}.</span></li>
+              ))}
+            </ul>
+            <Link className="btn" style={{ marginTop: 22 }} to="/admin/vendors">Fix vendor details</Link>
+          </>
+        )}
+        {tab === "vendors" && <AdminVendors />}
+        {tab === "users" && <AdminUsers />}
       </div>
 
-      {/* Confirmation Modals */}
       <ConfirmationModal
         isOpen={showSyncModal}
         onClose={closeSyncModal}
         onConfirm={handleSyncRatings}
-        title="Sync Ratings"
-        message="Recalculate and sync all vendor ratings and statistics?"
-        confirmText="Sync Now"
-        cancelText="Cancel"
+        title="Sync ratings?"
+        message="This works out every stall’s rating and prices again from its reviews and menu."
+        confirmText="Sync now"
         variant="default"
         isLoading={actionLoading}
         resultMessage={syncResult || undefined}
       />
-    </div>
-  );
-};
-
-// Reusable Stats Card Component
-const StatsCard = ({ label, value, icon: Icon, color }: any) => {
-  const colorClasses: any = {
-    blue: "bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400",
-    orange:
-      "bg-orange-50 text-orange-600 dark:bg-orange-900/20 dark:text-orange-400",
-    yellow:
-      "bg-yellow-50 text-yellow-600 dark:bg-yellow-900/20 dark:text-yellow-400",
-  };
-
-  return (
-    <div className="bg-gradient-to-br from-white to-orange-50/50 dark:bg-none dark:bg-dark-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between group hover:shadow-md hover:-translate-y-0.5 transition-all">
-      <div>
-        <div className="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
-          {label}
-        </div>
-        <div className="text-3xl font-bold text-gray-900 dark:text-white group-hover:scale-105 transition-transform origin-left">
-          {value}
-        </div>
-      </div>
-      <div className={`p-4 rounded-xl ${colorClasses[color]}`}>
-        <Icon size={24} />
-      </div>
-    </div>
+    </>
   );
 };
 

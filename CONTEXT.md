@@ -41,9 +41,6 @@ Food-Hunt is a full-stack web application (with Android hybrid support via Capac
 ```
 Food-Hunt/
 ├── api/                        # Local dev serverless API handlers
-│   ├── aadhaar-mock-engine.js  # Aadhaar verification mock engine
-│   ├── aadhaar-send-otp.js     # Aadhaar OTP sender
-│   ├── aadhaar-verify-otp.js   # Aadhaar OTP verifier
 │   ├── chat.js                 # AI chatbot endpoint (Gemini)
 │   ├── scan-menu.js            # Menu image OCR (Gemini Vision)
 │   └── send-push.js            # Push notification sender (FCM)
@@ -56,7 +53,7 @@ Food-Hunt/
 │       └── send-push.js        # Production push notification endpoint
 │
 ├── components/                 # React components
-│   ├── AadhaarVerification.tsx # Aadhaar identity verification flow
+│   ├── CollegeEmailVerification.tsx # @lpu.in email code check (server part: server/collegeEmail.js)
 │   ├── Chatbot.tsx             # AI FoodieBot widget
 │   ├── ConfirmationModal.tsx   # Generic confirmation dialog
 │   ├── CookieBanner.tsx        # GDPR cookie consent banner

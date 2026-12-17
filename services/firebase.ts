@@ -1,6 +1,4 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { initializeFirestore } from "firebase/firestore";
 import { getMessaging } from "firebase/messaging";
 
 // Firebase configuration using environment variables
@@ -16,10 +14,5 @@ const firebaseConfig = {
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 
-// Initialize Services
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
+// Only push notifications use Firebase. Sign-in and data are on Supabase.
 export const messaging = getMessaging(app);
-export const db = initializeFirestore(app, {
-    experimentalForceLongPolling: true,
-});

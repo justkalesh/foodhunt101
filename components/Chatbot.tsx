@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { MessageCircle, X, Send } from 'lucide-react';
+import { MessageSquare, Send } from 'lucide-react';
+import Modal from './ui/Modal';
 import { generateBotResponse } from '../services/geminiService';
 import { api } from '../services/mockDatabase';
 import { Link, useLocation } from 'react-router-dom';
@@ -8,11 +9,26 @@ import { useLocation as useLocationCtx } from '../contexts/LocationContext';
 import { buildLocationMap, calculateVendorDistances, formatDistance } from '../utils/location';
 import { useVendors } from '../hooks/useVendors';
 
+const HELLO = { role: 'bot' as const, text: 'Hey! Hungry? Ask me about cheap food, healthy options, or where to find pizza!' };
+
 const Chatbot: React.FC = () => {
     const location = useLocation();
     const [isOpen, setIsOpen] = useState(false);
+    const [away, setAway] = useState(false);
+
+    useEffect(() => {
+        let last = window.scrollY;
+        const onScroll = () => {
+            const now = window.scrollY;
+            if (Math.abs(now - last) < 12) return;
+            setAway(now > last && now > 80);
+            last = now;
+        };
+        window.addEventListener('scroll', onScroll, { passive: true });
+        return () => window.removeEventListener('scroll', onScroll);
+    }, []);
     const [messages, setMessages] = useState<{ role: 'user' | 'bot', text: string }[]>(() => {
-        const saved = localStorage.getItem('foodiebot_messages');
+        const saved = sessionStorage.getItem('foodiebot_messages');
         if (saved) {
             try {
                 return JSON.parse(saved);
@@ -20,12 +36,15 @@ const Chatbot: React.FC = () => {
                 console.error("Failed to parse saved messages", e);
             }
         }
-        return [{ role: 'bot', text: 'Hey! Hungry? Ask me about cheap food, healthy options, or where to find pizza!' }];
+        return [HELLO];
     });
 
-    // Save messages to localStorage whenever they change
+    // Chats used to be kept for good. Clear any left from before.
+    useEffect(() => { localStorage.removeItem('foodiebot_messages'); }, []);
+
+    // The chat survives a refresh, but closing the tab ends it
     useEffect(() => {
-        localStorage.setItem('foodiebot_messages', JSON.stringify(messages));
+        sessionStorage.setItem('foodiebot_messages', JSON.stringify(messages));
     }, [messages]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
@@ -39,50 +58,19 @@ const Chatbot: React.FC = () => {
     const { userCoords, selectedLabel, campusLocations } = useLocationCtx();
     const locationMap = useMemo(() => buildLocationMap(campusLocations), [campusLocations]);
 
-    // State to track if floating action bar is visible (for mobile positioning)
-    const [floatingBarVisible, setFloatingBarVisible] = useState(false);
-
     // Hide chatbot on admin pages
     const isAdminPage = location.pathname.startsWith('/admin');
-
-    // Listen for floating bar visibility changes from VendorDetail page
-    useEffect(() => {
-        const checkFloatingBar = () => {
-            setFloatingBarVisible(document.body.hasAttribute('data-floating-bar'));
-        };
-
-        // Initial check
-        checkFloatingBar();
-
-        // Use MutationObserver to detect attribute changes on body
-        const observer = new MutationObserver(checkFloatingBar);
-        observer.observe(document.body, { attributes: true, attributeFilter: ['data-floating-bar'] });
-
-        return () => observer.disconnect();
-    }, []);
 
     useEffect(() => {
         if (scrollRef.current) {
             scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
         }
-    }, [messages]);
+    }, [messages, loading, isOpen]);
 
-    // Prevent background scrolling when chatbot is open (especially useful for mobile)
-    useEffect(() => {
-        if (isOpen) {
-            document.body.style.overflow = 'hidden';
-        } else {
-            document.body.style.overflow = 'unset';
-        }
-        return () => {
-            document.body.style.overflow = 'unset';
-        };
-    }, [isOpen]);
+    const handleSend = async (preset?: string) => {
+        const userMsg = (preset ?? input).trim();
+        if (!userMsg || loading) return;
 
-    const handleSend = async () => {
-        if (!input.trim()) return;
-
-        const userMsg = input;
         setMessages(prev => [...prev, { role: 'user', text: userMsg }]);
         setInput('');
         setLoading(true);
@@ -195,7 +183,7 @@ const Chatbot: React.FC = () => {
 
     // Helper to render text with clickable vendor links
     const renderMessageWithLinks = (text: string, role: string) => {
-        if (role === 'user') return text;
+        if (role === 'user' || vendors.length === 0) return text;
 
         // Find known vendor names
         // Sort by length desc to match "Burger King" before "Burger"
@@ -215,7 +203,7 @@ const Chatbot: React.FC = () => {
                     <Link
                         key={i}
                         to={`/vendors/${vendor.id}`}
-                        className="font-bold underline text-primary-600 dark:text-primary-400 hover:text-primary-800"
+                        onClick={() => setIsOpen(false)}
                     >
                         {part}
                     </Link>
@@ -228,63 +216,29 @@ const Chatbot: React.FC = () => {
     if (isAdminPage) return null;
 
     return (
-        <div className={`fixed right-4 sm:right-6 z-50 transition-all duration-300 ${floatingBarVisible ? 'bottom-24' : 'bottom-4 sm:bottom-6'}`}>
-            {!isOpen && (
-                <button
-                    onClick={() => setIsOpen(true)}
-                    aria-label="Open chat"
-                    className="bg-primary-600 hover:bg-primary-700 text-white p-4 rounded-full shadow-lg transition-transform hover:scale-105"
-                >
-                    <MessageCircle size={28} />
-                </button>
-            )}
-
+        <>
+            <button className={`bot ${away ? 'away' : ''}`} onClick={() => setIsOpen(true)}><MessageSquare aria-hidden="true" /><span>Ask FoodieBot</span></button>
             {isOpen && (
-                <div className="bg-white dark:bg-dark-800 rounded-xl shadow-2xl w-[calc(100vw-2rem)] sm:w-96 flex flex-col overflow-hidden border border-gray-200 dark:border-gray-700 h-[500px] max-h-[80vh] animate-fade-in-up">
-                    <div className="bg-primary-600 p-4 flex justify-between items-center text-white">
-                        <h3 className="font-bold flex items-center gap-2"><MessageCircle size={18} /> FoodieBot</h3>
-                        <button onClick={() => setIsOpen(false)} aria-label="Close chat"><X size={20} /></button>
-                    </div>
-
-                    <div className="flex-1 overflow-y-auto p-4 space-y-4 scroll-smooth custom-scrollbar" ref={scrollRef}>
+                <Modal title="FoodieBot" corner bare onClose={() => setIsOpen(false)} action={<button className="plain" onClick={() => setMessages([HELLO])}>Start over</button>}>
+                    <div className="msgs" ref={scrollRef} aria-live="polite">
                         {messages.map((m, idx) => (
-                            <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                                <div className={`max-w-[85%] p-3 rounded-2xl text-sm shadow-sm ${m.role === 'user' ? 'bg-primary-600 text-white rounded-br-none' : 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-100 rounded-bl-none border border-gray-200 dark:border-gray-600'}`}>
-                                    {renderMessageWithLinks(m.text, m.role)}
-                                </div>
-                            </div>
+                            <div key={idx} className={`msg ${m.role === 'user' ? 'me' : ''}`} style={{ whiteSpace: 'pre-wrap' }}>{renderMessageWithLinks(m.text, m.role)}</div>
                         ))}
-                        {loading && (
-                            <div className="flex justify-start">
-                                <div className="bg-gray-100 dark:bg-gray-700 p-3 rounded-2xl rounded-bl-none text-xs text-gray-500 dark:text-gray-400 italic flex gap-1 items-center">
-                                    <span className="animate-bounce">●</span>
-                                    <span className="animate-bounce delay-100">●</span>
-                                    <span className="animate-bounce delay-200">●</span>
-                                </div>
-                            </div>
-                        )}
+                        {loading && <div className="msg soft">Looking through the menus…</div>}
                     </div>
-
-                    <div className="p-3 border-t dark:border-gray-700 flex gap-2 bg-gray-50 dark:bg-gray-900">
-                        <input
-                            className="flex-1 border dark:border-gray-600 bg-white dark:bg-dark-800 dark:text-white rounded-full px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 transition-shadow"
-                            placeholder="Ask about food..."
-                            value={input}
-                            onChange={(e) => setInput(e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                        />
-                        <button
-                            onClick={handleSend}
-                            aria-label="Send message"
-                            className={`p-2 rounded-full transition-colors ${input.trim() ? 'text-primary-600 hover:bg-primary-50 dark:hover:bg-gray-800' : 'text-gray-400 cursor-not-allowed'}`}
-                            disabled={!input.trim()}
-                        >
-                            <Send size={20} />
-                        </button>
-                    </div>
-                </div>
+                    {messages.length < 2 && (
+                        <div className="chips">
+                            {['What can I eat for ₹50?', 'Which places are quiet?', 'Where can I get rolls?'].map(q => <button key={q} onClick={() => handleSend(q)}>{q}</button>)}
+                        </div>
+                    )}
+                    <form className="send" onSubmit={e => { e.preventDefault(); handleSend(); }}>
+                        <label className="vh" htmlFor="bot-input">Ask about food</label>
+                        <input id="bot-input" className="box" placeholder="Ask about food" autoComplete="off" value={input} onChange={e => setInput(e.target.value)} />
+                        <button className="btn" aria-label="Send" disabled={!input.trim() || loading}><Send /></button>
+                    </form>
+                </Modal>
             )}
-        </div>
+        </>
     );
 };
 
