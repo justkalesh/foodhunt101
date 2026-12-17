@@ -103,7 +103,7 @@ const MegaFooter: React.FC = () => {
           </nav>
         )}
       </div>
-      <div className="fend"><p>© 2026 Food-Hunt. Built for LPU, near Phagwara and Jalandhar.</p><Credit /></div>
+      <div className="fend"><p>© 2026 Food-Hunt. Built for LPU.</p><Credit /></div>
     </footer>
   );
 };
