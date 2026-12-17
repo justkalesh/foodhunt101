@@ -360,3 +360,7 @@ footer .social { display: flex !important; gap: 10px; margin-top: 16px; } footer
 }
 @media (prefers-reduced-motion: reduce) { .sign { transition: none; } }
 .codebox input { min-height: 64px !important; font-size: 34px; font-weight: 700; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Install popup */
+.getapp { display: flex; align-items: center; gap: 16px; } .getapp img { flex: none; width: 84px; height: 84px; border-radius: 16px; background: #fff; border: 2px solid var(--line); } .getapp p { font-size: 19px; }
+.steps { display: grid; gap: 12px; margin: 0; padding: 16px; list-style: none; counter-reset: step; border-radius: var(--r); background: var(--panel); } .steps li { display: flex; gap: 12px; counter-increment: step; } .steps li::before { content: counter(step); flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding-top: 2px; border-radius: var(--r); background: var(--yellow); color: var(--blue); font-weight: 800; } .steps .lucide { width: 20px; height: 20px; vertical-align: -4px; }

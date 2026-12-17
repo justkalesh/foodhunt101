@@ -12,7 +12,7 @@ interface Props {
   onSkip?: () => void;
 }
 
-interface Answer { success: boolean; message: string; wait?: number; restart?: boolean; verified?: boolean }
+interface Answer { success: boolean; message: string; wait?: number; restart?: boolean; full?: boolean; verified?: boolean }
 
 const ask = async (action: 'send' | 'verify', body: object): Promise<Answer> => {
   try {
@@ -28,7 +28,7 @@ const ask = async (action: 'send' | 'verify', body: object): Promise<Answer> => 
   }
 };
 
-const TITLES = { email: 'Verify you study at LPU', code: 'Check your LPU inbox', done: 'You’re verified' };
+const TITLES = { email: 'Verify you study at LPU', code: 'Check your LPU inbox', done: 'You’re verified', full: 'Too many requests' };
 
 /** Student check: a code goes to their @lpu.in address, and typing it in earns the badge */
 const CollegeEmailVerification: React.FC<Props> = ({ inline, onVerified, onClose, onSkip }) => {
@@ -64,6 +64,7 @@ const CollegeEmailVerification: React.FC<Props> = ({ inline, onVerified, onClose
     const res = await ask('send', { email: address });
     setBusy(false);
     if (res.verified) return finish();
+    if (res.full) return setStep('full');
     if (res.wait) setWait(res.wait);
     if (!res.success) return setError(res.message);
     setCode('');
@@ -107,6 +108,14 @@ const CollegeEmailVerification: React.FC<Props> = ({ inline, onVerified, onClose
             <button type="button" className="plain" onClick={send} disabled={wait > 0 || busy}>{wait > 0 ? `Send again in ${wait}s` : 'Send a new code'}</button>
           </div>
         </form>
+      )}
+
+      {step === 'full' && (
+        <>
+          <p role="alert">We’ve had too many verification requests today. Please try again in 24 hours.</p>
+          <p className="soft">You can use everything else in the meantime.</p>
+          <button className="btn wide" onClick={() => (onSkip || onClose)?.()}>OK</button>
+        </>
       )}
 
       {step === 'done' && (

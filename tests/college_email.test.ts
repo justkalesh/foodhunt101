@@ -122,4 +122,20 @@ describe('LPU email verification', () => {
     expect((await call('send', 'a', { email: 'a@lpu.in' }, { mail: broken })).status).toBe(502);
     expect((await call('send', 'a', { email: 'a@lpu.in' })).status).toBe(200);
   });
+
+  it('tells people to come back tomorrow once the day is full', async () => {
+    codes = Array.from({ length: 90 }, (_, i) => ({ user_id: `x${i}`, email: `x${i}@lpu.in`, sends: 5, sent_at: new Date().toISOString(), window_start: new Date().toISOString() }));
+    const res = await call('send', 'a', { email: 'a@lpu.in' });
+    expect(res).toMatchObject({ status: 429, full: true });
+    expect(res.message).toContain('24 hours');
+    expect(inbox).toHaveLength(0);
+    later(24 * 60 * MIN + 1);
+    expect((await call('send', 'a', { email: 'a@lpu.in' })).status).toBe(200);
+  });
+
+  it('says the same when Gmail reports its own limit, without using up a code', async () => {
+    const gmail = async () => { throw Object.assign(new Error('Message failed'), { response: '550-5.4.5 Daily user sending limit exceeded.' }); };
+    for (let i = 0; i < 7; i++) expect(await call('send', 'a', { email: 'a@lpu.in' }, { mail: gmail })).toMatchObject({ status: 429, full: true });
+    expect((await call('send', 'a', { email: 'a@lpu.in' })).status).toBe(200);
+  });
 });

@@ -6,6 +6,8 @@ import nodemailer from 'nodemailer';
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
 const CODE_LIFE = 10 * MINUTE, RESEND_WAIT = MINUTE;
 const MAX_SENDS = 5, MAX_TRIES = 5, MAX_OTHERS = 3;
+// Gmail stops an account at about 500 emails a day. Stop a little earlier, so the account can still send its other mail.
+const MAX_PER_DAY = 450;
 // No "+": name+1@lpu.in lands in the same inbox, so it could verify several accounts
 const COLLEGE_EMAIL = /^[a-z0-9][a-z0-9._-]{0,63}@lpu\.in$/;
 
@@ -13,6 +15,9 @@ const reply = (status, message, extra = {}) =>
   new Response(JSON.stringify({ success: status === 200, message, ...extra }), {
     status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   });
+
+const full = () => reply(429, 'We’ve had too many verification requests today. Please try again in 24 hours.', { full: true });
+const gmailIsFull = error => /\b[45]\.4\.5\b|sending (limit|quota)|too many (messages|recipients)/i.test(`${error?.response || ''} ${error?.message || ''}`);
 
 const must = ({ data, error, count }) => { if (error) throw error; return data ?? count; };
 
@@ -64,6 +69,9 @@ async function send(body, user, db, env, mail) {
   const others = must(await codes().select('user_id').eq('email', email).neq('user_id', user.id).gt('sent_at', at(now - DAY)).limit(MAX_OTHERS));
   if (others.length >= MAX_OTHERS) return reply(429, 'Too many codes were sent to that address today. Try again tomorrow.');
 
+  const today = must(await codes().select('sends').gt('window_start', at(now - DAY)).limit(1000));
+  if (today.reduce((sum, r) => sum + r.sends, 0) >= MAX_PER_DAY) return full();
+
   const code = newCode();
   const next = {
     email, code_hash: await hash(env.SUPABASE_SERVICE_ROLE_KEY, user.id, code), expires_at: at(now + CODE_LIFE), attempts: 0,
@@ -80,8 +88,10 @@ async function send(body, user, db, env, mail) {
     await mail(env, email, code);
   } catch (error) {
     console.error('College email not sent:', error);
-    // Let them try again straight away, but still count it towards today's limit
-    await codes().update({ code_hash: null, sent_at: at(now - RESEND_WAIT) }).eq('user_id', user.id);
+    // Let them try again straight away. If Gmail itself is full, it doesn't use up one of their codes either.
+    const isFull = gmailIsFull(error);
+    await codes().update({ code_hash: null, sent_at: at(now - RESEND_WAIT), ...(isFull && { sends: next.sends - 1 }) }).eq('user_id', user.id);
+    if (isFull) return full();
     return reply(502, 'We couldn’t send the email. Try again in a little while.');
   }
   return reply(200, 'Code sent.', { wait: 60 });
