@@ -4,7 +4,16 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
+  // Values already in process.env win over the .env file, so forget the ones we put there last time.
+  // Otherwise editing .env while the server runs changes nothing.
+  const ours: Record<string, string> = ((globalThis as any).__envFromFile ??= {});
+  for (const key in ours) {
+    if (process.env[key] === ours[key]) delete process.env[key];
+    delete ours[key];
+  }
+  const outside = { ...process.env };
   const env = loadEnv(mode, process.cwd(), '');
+  for (const key in env) if (!(key in outside)) ours[key] = env[key];
   // Ensure process.env is populated for the imported handler
   Object.assign(process.env, env);
 
