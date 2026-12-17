@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../services/supabase';
-import AadhaarVerification from '../components/AadhaarVerification';
+import CollegeEmailVerification from '../components/CollegeEmailVerification';
 import Gate from '../components/Gate';
 import { Choice, Field } from '../components/ui/Field';
 
@@ -75,9 +75,9 @@ const CompleteProfile: React.FC = () => {
 
     if (showVerification) {
         return (
-            <Gate line="Nearly there." text="Step 2 of 2. A quick check adds a badge to your profile, so people trust your splits.">
+            <Gate line="Nearly there." text="Step 2 of 2. Confirm your LPU email to get a verified badge, so people trust your splits.">
                 <div className="modalish">
-                    <AadhaarVerification
+                    <CollegeEmailVerification
                         inline
                         onVerified={() => {
                             setTimeout(() => navigate('/'), 1500);

@@ -10,7 +10,8 @@ import Modal from '../components/ui/Modal';
 import { Choice, Field } from '../components/ui/Field';
 import { PageLoading } from '../components/ui/LoadingSpinner';
 import ImageUpload from '../components/ui/ImageUpload';
-import AadhaarVerification, { VerifiedBadge } from '../components/AadhaarVerification';
+import CollegeEmailVerification from '../components/CollegeEmailVerification';
+import VerifiedBadge from '../components/VerifiedBadge';
 import { useHelpChat } from '../components/MegaFooter';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { usePageMeta } from '../hooks/usePageMeta';
@@ -239,9 +240,9 @@ const Profile: React.FC = () => {
                <div>
                   {!displayUser.is_verified && (
                      <section>
-                        <h2 className="small"><ShieldCheck aria-hidden="true" />Show people you’re you</h2>
-                        <p className="soft" style={{ marginTop: 6 }}>A verified badge helps others trust your splits.</p>
-                        <button className="btn" onClick={() => setShowVerifyModal(true)}>Verify with Aadhaar</button>
+                        <h2 className="small"><ShieldCheck aria-hidden="true" />Get the verified badge</h2>
+                        <p className="soft" style={{ marginTop: 6 }}>Confirm your @lpu.in email so people know you’re a real student.</p>
+                        <button className="btn" onClick={() => setShowVerifyModal(true)}>Verify with LPU email</button>
                      </section>
                   )}
                   <section>
@@ -283,8 +284,8 @@ const Profile: React.FC = () => {
             </Modal>
          )}
          {showVerifyModal && (
-            <AadhaarVerification
-               onVerified={() => setDisplayUser({ ...displayUser, is_verified: true, aadhaar_verified_at: new Date().toISOString() })}
+            <CollegeEmailVerification
+               onVerified={() => setDisplayUser({ ...displayUser, is_verified: true })}
                onClose={() => setShowVerifyModal(false)}
             />
          )}

@@ -8,7 +8,7 @@ import { PageLoading } from '../components/ui/LoadingSpinner';
 import ImageUpload from '../components/ui/ImageUpload';
 import Modal from '../components/ui/Modal';
 import ConfirmationModal from '../components/ui/ConfirmationModal';
-import { VerifiedBadge } from '../components/AadhaarVerification';
+import VerifiedBadge from '../components/VerifiedBadge';
 import { Area, Choice, Field } from '../components/ui/Field';
 import { many } from '../utils/format';
 import { notify } from '../utils/notify';

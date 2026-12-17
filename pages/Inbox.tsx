@@ -9,7 +9,7 @@ import ConfirmationModal from '../components/ConfirmationModal';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { supabase } from '../services/supabase';
 import { PageLoading } from '../components/ui/LoadingSpinner';
-import { VerifiedBadge } from '../components/AadhaarVerification';
+import VerifiedBadge from '../components/VerifiedBadge';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { clock, nearDay } from '../utils/format';
 import { notify } from '../utils/notify';

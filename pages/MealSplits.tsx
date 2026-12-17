@@ -10,7 +10,7 @@ import ConfirmationModal from '../components/ui/ConfirmationModal';
 import { Choice, Field } from '../components/ui/Field';
 import { PageLoading } from '../components/ui/LoadingSpinner';
 import LocationSelector from '../components/LocationSelector';
-import { VerifiedBadge } from '../components/AadhaarVerification';
+import VerifiedBadge from '../components/VerifiedBadge';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { useVendors } from '../hooks/useVendors';

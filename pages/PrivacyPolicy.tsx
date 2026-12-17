@@ -21,6 +21,7 @@ const PrivacyPolicy: React.FC = () => {
         <li><strong>Name:</strong> To display on your profile.</li>
         <li><strong>Email Address:</strong> For account verification, password recovery, and support.</li>
         <li><strong>Password:</strong> Encrypted and stored for authentication.</li>
+        <li><strong>LPU Email Address (optional):</strong> If you choose to verify, we store your @lpu.in address to confirm you are a student and to make sure it verifies only one account. Other users cannot see it.</li>
         <li><strong>Profile Picture Links:</strong> We store the links to images you provide for your profile picture. We do not host the image files ourselves.</li>
       </ul>
       <h3>B. User-Generated Content</h3>
