@@ -28,7 +28,7 @@ const Chatbot: React.FC = () => {
         return () => window.removeEventListener('scroll', onScroll);
     }, []);
     const [messages, setMessages] = useState<{ role: 'user' | 'bot', text: string }[]>(() => {
-        const saved = localStorage.getItem('foodiebot_messages');
+        const saved = sessionStorage.getItem('foodiebot_messages');
         if (saved) {
             try {
                 return JSON.parse(saved);
@@ -39,9 +39,12 @@ const Chatbot: React.FC = () => {
         return [HELLO];
     });
 
-    // Save messages to localStorage whenever they change
+    // Chats used to be kept for good. Clear any left from before.
+    useEffect(() => { localStorage.removeItem('foodiebot_messages'); }, []);
+
+    // The chat survives a refresh, but closing the tab ends it
     useEffect(() => {
-        localStorage.setItem('foodiebot_messages', JSON.stringify(messages));
+        sessionStorage.setItem('foodiebot_messages', JSON.stringify(messages));
     }, [messages]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
