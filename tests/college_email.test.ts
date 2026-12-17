@@ -31,7 +31,7 @@ const db: any = {
 const env = { SUPABASE_SERVICE_ROLE_KEY: 'test-secret', VITE_SUPABASE_URL: 'http://test' };
 const mail = async (_: any, to: string, code: string) => { inbox.push({ to, code }); };
 const call = async (action: string, who: string, body: any, opts: any = {}) => {
-  const res = await handleCollegeEmail(action, new Request('http://x', { method: 'POST', headers: { Authorization: `Bearer ${who}` }, body: JSON.stringify(body) }), env, { db, mail, ...opts });
+  const res = await handleCollegeEmail(action, new Request('http://x', { method: 'POST', headers: { Authorization: `Bearer ${who}` }, body: JSON.stringify(body) }), env, { db, mail, on: true, ...opts });
   return { status: res.status, ...(await res.json()) };
 };
 const last = () => inbox[inbox.length - 1].code;
@@ -54,6 +54,13 @@ describe('LPU email verification', () => {
     expect(JSON.stringify([sent, codes])).not.toContain(last());
     expect((await call('verify', 'a', { code: last() })).status).toBe(200);
     expect(users[0].is_verified).toBe(true);
+  });
+
+  it('does nothing while the feature is switched off', async () => {
+    expect((await call('send', 'a', { email: 'a@lpu.in' }, { on: false })).status).toBe(503);
+    expect((await call('verify', 'a', { code: '123456' }, { on: false })).status).toBe(503);
+    expect(inbox).toHaveLength(0);
+    expect(codes).toHaveLength(0);
   });
 
   it('refuses addresses that are not a plain @lpu.in one', async () => {

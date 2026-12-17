@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Reading } from '../components/Band';
+import { LPU_VERIFICATION_ON } from '../server/switches.js';
 import { usePageMeta } from '../hooks/usePageMeta';
 
 const FEATURES: { name: string; text: string; to?: string; link?: string }[] = [
@@ -8,7 +9,9 @@ const FEATURES: { name: string; text: string; to?: string; link?: string }[] = [
   { name: 'Meal splits', text: 'Post a split or join one. Share family pizzas, thalis and combos, pay less, and meet people while you’re at it.', to: '/splits', link: 'See today’s splits' },
   { name: 'FoodieBot', text: 'Ask for “butter chicken under ₹100”. It looks through the stalls, menus and open splits on campus and suggests where to go.' },
   { name: 'Chat', text: 'Plan with your split partners. Mention a stall with @, share a split with #, and accept or decline requests right there.', to: '/inbox', link: 'Open your inbox' },
-  { name: 'Verified profiles', text: 'Confirm your LPU email to get a badge, so people know they’re eating with a real student.', to: '/profile', link: 'Get verified' },
+  LPU_VERIFICATION_ON
+    ? { name: 'Verified profiles', text: 'Confirm your LPU email to get a badge, so people know they’re eating with a real student.', to: '/profile', link: 'Get verified' }
+    : { name: 'Verified profiles (coming soon)', text: 'We’re working on a badge that shows you’re a real LPU student, so people know who they’re eating with.' },
   { name: 'Menu scanner', text: 'Admins photograph a stall’s menu, and every item, price and size is read off it. No typing.' },
 ];
 

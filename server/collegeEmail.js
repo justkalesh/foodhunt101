@@ -2,6 +2,7 @@
 // Used by the Cloudflare functions in functions/api/college-email and by the local dev server.
 import { createClient } from '@supabase/supabase-js';
 import nodemailer from 'nodemailer';
+import { LPU_VERIFICATION_ON } from './switches.js';
 
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
 const CODE_LIFE = 10 * MINUTE, RESEND_WAIT = MINUTE;
@@ -132,9 +133,10 @@ async function verify(body, user, db, env) {
 const ACTIONS = { send, verify };
 
 /** Who is asking comes from their sign-in token, never from the request body */
-export async function handleCollegeEmail(action, request, env, { db, mail = sendCode } = {}) {
+export async function handleCollegeEmail(action, request, env, { db, mail = sendCode, on = LPU_VERIFICATION_ON } = {}) {
   try {
     if (request.method !== 'POST' || !ACTIONS[action]) return reply(405, 'Not allowed.');
+    if (!on) return reply(503, 'LPU verification isn’t ready yet. We’re still working on it.');
     if (!env.SUPABASE_SERVICE_ROLE_KEY || !env.VITE_SUPABASE_URL) throw new Error('VITE_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing');
     db ??= createClient(env.VITE_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 

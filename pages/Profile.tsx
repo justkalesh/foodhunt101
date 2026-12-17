@@ -12,6 +12,7 @@ import { PageLoading } from '../components/ui/LoadingSpinner';
 import ImageUpload from '../components/ui/ImageUpload';
 import CollegeEmailVerification from '../components/CollegeEmailVerification';
 import VerifiedBadge from '../components/VerifiedBadge';
+import { LPU_VERIFICATION_ON } from '../server/switches.js';
 import { useHelpChat } from '../components/MegaFooter';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { usePageMeta } from '../hooks/usePageMeta';
@@ -241,8 +242,17 @@ const Profile: React.FC = () => {
                   {!displayUser.is_verified && (
                      <section>
                         <h2 className="small"><ShieldCheck aria-hidden="true" />Get the verified badge</h2>
-                        <p className="soft" style={{ marginTop: 6 }}>Confirm your @lpu.in email so people know you’re a real student.</p>
-                        <button className="btn" onClick={() => setShowVerifyModal(true)}>Verify with LPU email</button>
+                        {LPU_VERIFICATION_ON ? (
+                           <>
+                              <p className="soft" style={{ marginTop: 6 }}>Confirm your @lpu.in email so people know you’re a real student.</p>
+                              <button className="btn" onClick={() => setShowVerifyModal(true)}>Verify with LPU email</button>
+                           </>
+                        ) : (
+                           <>
+                              <p className="soft" style={{ marginTop: 6 }}>Soon you’ll be able to show that you’re a real LPU student. We’re still working on it.</p>
+                              <button className="btn" disabled>Work in progress</button>
+                           </>
+                        )}
                      </section>
                   )}
                   <section>
@@ -283,7 +293,7 @@ const Profile: React.FC = () => {
                </form>
             </Modal>
          )}
-         {showVerifyModal && (
+         {LPU_VERIFICATION_ON && showVerifyModal && (
             <CollegeEmailVerification
                onVerified={() => setDisplayUser({ ...displayUser, is_verified: true })}
                onClose={() => setShowVerifyModal(false)}

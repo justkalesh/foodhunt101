@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../services/supabase';
 import CollegeEmailVerification from '../components/CollegeEmailVerification';
+import { LPU_VERIFICATION_ON } from '../server/switches.js';
 import Gate from '../components/Gate';
 import { Choice, Field } from '../components/ui/Field';
 
@@ -38,7 +39,8 @@ const CompleteProfile: React.FC = () => {
 
                 if (profile) {
                     // Profile already exists — skip to verification
-                    setShowVerification(true);
+                    if (LPU_VERIFICATION_ON) setShowVerification(true);
+                    else navigate('/', { replace: true });
                 }
             } else {
                 navigate('/login');
@@ -67,7 +69,8 @@ const CompleteProfile: React.FC = () => {
 
         if (res.success) {
             // Show verification step instead of navigating immediately
-            setShowVerification(true);
+            if (LPU_VERIFICATION_ON) setShowVerification(true);
+            else navigate('/', { replace: true });
         } else {
             setError(res.message);
         }
@@ -91,7 +94,7 @@ const CompleteProfile: React.FC = () => {
     }
 
     return (
-        <Gate line="Nearly there." text="Step 1 of 2. Two details so people know who they’re splitting with.">
+        <Gate line="Nearly there." text={`${LPU_VERIFICATION_ON ? 'Step 1 of 2. ' : ''}Two details so people know who they’re splitting with.`}>
             <form onSubmit={handleSubmit}>
                 <h1 className="mid">Finish your profile</h1>
                 {error && <p className="error" role="alert">{error}</p>}
