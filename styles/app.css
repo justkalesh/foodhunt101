@@ -347,7 +347,7 @@ footer .social { display: flex !important; gap: 10px; margin-top: 16px; } footer
 
 @media (max-width: 1000px) { .signs { grid-template-columns: 1fr 1fr; } .s3 { grid-column: 1 / -1; } .how ol { grid-template-columns: 1fr; } .reach { grid-template-columns: 1fr; } }
 @media (max-width: 760px) {
-  .fend { grid-template-columns: 1fr; padding-right: 56px; } .slim { padding-block: 18px 16px; } .slimrow { grid-template-columns: 1fr auto; } .slimrow .brand { font-size: 26px; } .slimrow nav { grid-column: 1 / -1; order: 3; } .slim .fend { margin-top: 8px; padding-top: 12px; }
+  .fend { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; text-align: center; } .fend p { text-wrap: balance; } @media (max-width: 359px) { .credit { font-size: 15px; } .credit a { font-size: 18px; } } .slim { padding-block: 18px 16px; } .slimrow { grid-template-columns: 1fr auto; } .slimrow .brand { font-size: 26px; } .slimrow nav { grid-column: 1 / -1; order: 3; } .slim .fend { margin-top: 8px; padding-top: 12px; }
   .tabs a { font-size: 14px; } .tabs a > span { position: relative; } .tabs .dot { position: absolute; left: 50%; bottom: 100%; margin: 0 0 4px 4px; min-width: 20px; padding: 2px 5px 0; font-size: 13px; line-height: 17px; }
   .how ol { gap: 18px; margin-top: 20px; } .how li { gap: 14px; } .how li > b { width: 48px; height: 48px; font-size: 32px; }
   .signs { gap: 10px; } .sign { padding: 16px 14px 14px; } .sign .mid { font-size: 24px; } .sign b { font-size: 68px; } .sign p { font-size: 16px; }
