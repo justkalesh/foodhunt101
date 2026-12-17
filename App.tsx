@@ -21,7 +21,8 @@ const VendorDetail = lazy(() => import('./pages/VendorDetail'));
 const MealSplits = lazy(() => import('./pages/MealSplits'));
 const Inbox = lazy(() => import('./pages/Inbox'));
 const Profile = lazy(() => import('./pages/Profile'));
-const Login = lazy(() => import('./pages/Login'));
+const loadLogin = () => import('./pages/Login');
+const Login = lazy(loadLogin);
 const Register = lazy(() => import('./pages/Register'));
 const CompleteProfile = lazy(() => import('./pages/CompleteProfile'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
@@ -42,13 +43,16 @@ const ZONES: Record<string, string> = {
 
 const AppContent: React.FC = () => {
   const { pathname } = useLocation();
-  const { needsCompletion, isLoading } = useAuth();
+  const { user, needsCompletion, isLoading } = useAuth();
   usePushNotifications({ listen: true });
 
   // Only the very first session check hides the app. Signing in must not reset the page
   // being used, or a failed sign-in loses its error message.
   const [ready, setReady] = useState(!isLoading);
   useEffect(() => { if (!isLoading) setReady(true); }, [isLoading]);
+
+  // Signed-out people can reach sign-in from several tabs, so have it ready before they tap
+  useEffect(() => { if (ready && !user) loadLogin(); }, [ready, user]);
 
   // Hide the HTML preloader once auth resolves
   useEffect(() => {
@@ -67,10 +71,15 @@ const AppContent: React.FC = () => {
   }
 
   const [area, sub] = pathname.slice(1).split('/');
-  const page = area === 'vendors' && sub ? 'vendor' : area === 'complete-profile' || area === 'reset-password' ? 'register' : area || 'home';
+  // Pages that need an account show sign-in in their place. Opening them first and then
+  // redirecting flashed an empty page, moved the highlighted tab and broke the back button.
+  // A banned account counts as signed out, so sign-in stays up to say why.
+  const signedOut = !user || user.is_disabled;
+  const locked = signedOut && (area === 'inbox' || (area === 'profile' && !sub));
+  const page = locked ? 'login' : area === 'vendors' && sub ? 'vendor' : area === 'complete-profile' || area === 'reset-password' ? 'register' : area || 'home';
 
   return (
-    <div data-zone={ZONES[area] || 'plain'} data-page={page}>
+    <div data-zone={locked ? 'plain' : ZONES[area] || 'plain'} data-page={page}>
       <a className="btn skip" href="#main">Skip to content</a>
       <OfflineBanner />
       <Navbar />
@@ -85,8 +94,8 @@ const AppContent: React.FC = () => {
             <Route path="/vendors" element={<VendorList />} />
             <Route path="/vendors/:id" element={<VendorDetail />} />
             <Route path="/splits" element={<MealSplits />} />
-            <Route path="/inbox" element={<Inbox />} />
-            <Route path="/profile" element={<Profile />} />
+            <Route path="/inbox" element={locked ? <Login stay text="Sign in to read and send messages." /> : <Inbox />} />
+            <Route path="/profile" element={locked ? <Login stay /> : <Profile />} />
             <Route path="/profile/:userId" element={<Profile />} />
             <Route path="/admin" element={<AdminDashboard />} />
             <Route path="/admin/vendors" element={<AdminDashboard tab="vendors" />} />

@@ -8,7 +8,13 @@ import Gate from '../components/Gate';
 import { Field } from '../components/ui/Field';
 import { notify } from '../utils/notify';
 
-const Login: React.FC = () => {
+interface Props {
+  /** Shown in place of a page that needs an account. That page appears by itself after signing in. */
+  stay?: boolean;
+  text?: string;
+}
+
+const Login: React.FC<Props> = ({ stay, text = 'Sign in to join splits, message people and review what you ate.' }) => {
   usePageMeta({
     title: 'Sign In — Food-Hunt',
     description: 'Sign in to your Food-Hunt account to discover campus food vendors, join meal splits, and connect with fellow students.',
@@ -41,6 +47,7 @@ const Login: React.FC = () => {
         return;
       }
 
+      if (stay) return;
       if (res.user.role === UserRole.ADMIN) {
         navigate('/admin');
       } else {
@@ -68,7 +75,7 @@ const Login: React.FC = () => {
   };
 
   return (
-    <Gate line="Your table’s waiting." text="Sign in to join splits, message people and review what you ate.">
+    <Gate line="Your table’s waiting." text={text}>
       <form onSubmit={handleSubmit}>
         <h1 className="mid">Sign in</h1>
         {error && <p className="error" role="alert">{error}</p>}
