@@ -12,7 +12,7 @@ interface Props {
   onSkip?: () => void;
 }
 
-interface Answer { success: boolean; message: string; wait?: number; restart?: boolean; full?: boolean; verified?: boolean }
+interface Answer { success: boolean; message: string; wait?: number; restart?: boolean; full?: boolean; printed?: boolean; verified?: boolean }
 
 const ask = async (action: 'send' | 'verify', body: object): Promise<Answer> => {
   try {
@@ -39,6 +39,7 @@ const CollegeEmailVerification: React.FC<Props> = ({ inline, onVerified, onClose
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [wait, setWait] = useState(0);
+  const [printed, setPrinted] = useState(false); // only on a developer's computer, before Gmail is set up
   const codeBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -68,6 +69,7 @@ const CollegeEmailVerification: React.FC<Props> = ({ inline, onVerified, onClose
     if (res.wait) setWait(res.wait);
     if (!res.success) return setError(res.message);
     setCode('');
+    setPrinted(!!res.printed);
     setStep('code');
   };
 
@@ -98,7 +100,7 @@ const CollegeEmailVerification: React.FC<Props> = ({ inline, onVerified, onClose
 
       {step === 'code' && (
         <form onSubmit={e => { e.preventDefault(); check(); }}>
-          <p>We sent a 6-digit code to <b style={{ overflowWrap: 'anywhere' }}>{address}</b>. It works for 10 minutes. If you can’t find it, look in Junk.</p>
+          {printed ? <p className="error">No email was sent, because Gmail isn’t set up on this computer. Add GMAIL_USER and GMAIL_APP_PASSWORD to the .env file. The code is in the dev server’s terminal.</p> : <p>We sent a 6-digit code to <b style={{ overflowWrap: 'anywhere' }}>{address}</b>. It works for 10 minutes. If you can’t find it, look in Junk.</p>}
           <div className="codebox" ref={codeBox}>
             <Field label="Code" inputMode="numeric" autoComplete="one-time-code" required placeholder="000000" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
           </div>

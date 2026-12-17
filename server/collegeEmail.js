@@ -36,7 +36,7 @@ async function sendCode(env, to, code) {
   if (!user || !pass) {
     if (env.SHOW_CODES !== 'true') throw new Error('GMAIL_USER or GMAIL_APP_PASSWORD is missing');
     console.log(`[college email] Gmail isn't set up, so nothing was sent. Code for ${to}: ${code}`);
-    return;
+    return 'printed';
   }
   const gmail = nodemailer.createTransport({
     host: 'smtp.gmail.com', port: 465, secure: true, auth: { user, pass },
@@ -84,8 +84,9 @@ async function send(body, user, db, env, mail) {
   if (claim.error?.code === '23505' || claim.data?.length === 0) return reply(429, 'We just sent you a code. Check your inbox.', { wait: 60 });
   must(claim);
 
+  let how;
   try {
-    await mail(env, email, code);
+    how = await mail(env, email, code);
   } catch (error) {
     console.error('College email not sent:', error);
     // Let them try again straight away. If Gmail itself is full, it doesn't use up one of their codes either.
@@ -94,7 +95,7 @@ async function send(body, user, db, env, mail) {
     if (isFull) return full();
     return reply(502, 'We couldn’t send the email. Try again in a little while.');
   }
-  return reply(200, 'Code sent.', { wait: 60 });
+  return reply(200, 'Code sent.', { wait: 60, ...(how === 'printed' && { printed: true }) });
 }
 
 async function verify(body, user, db, env) {
