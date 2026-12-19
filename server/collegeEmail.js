@@ -109,8 +109,9 @@ async function verify(body, user, db, env) {
 
 const ACTIONS = { send, verify };
 
-// The caller passes in how to send email. The Cloudflare functions don't have a way yet:
-// server/gmail.js needs the nodejs_compat flag, which the live project doesn't have.
+// The caller passes in how to send email:
+// - Cloudflare Pages Functions pass server/gmailWorkers.js (cloudflare:sockets TLS SMTP).
+// - Local Vite dev middleware passes server/gmail.js (nodemailer).
 /** @type {(env: any, to: string, code: string) => Promise<any>} */
 const noMailer = async () => { throw new Error('No way to send email is set up'); };
 
