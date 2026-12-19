@@ -58,10 +58,11 @@ Defined in `:root` and `:root.dark` inside [styles/app.css](styles/app.css):
 - **Font**: Self-hosted `Anek Latin` variable woff2 ([styles/fonts/](styles/fonts/)) covering weights `100–800` and stretch `75%–125%`, fallback `system-ui, sans-serif`.
 - **Body**: `500 18px/1.45` (inputs inherit `18px`, preventing iOS auto-zoom on focus).
 - **Scale classes** (`styles/app.css`):
-  - `.giant` — `clamp(72px, 10.5vw, 168px)`, `line-height: .84`, `font-stretch: 75%`
+  - `.giant` — `clamp(58px, 8.8vw, 148px)` (mobile `<= 760px`: `clamp(46px, 15.5vw, 108px)`), `line-height: .9` (`.hero .giant`: `.92`), `font-stretch: 75%`, `overflow-wrap: break-word`
   - `.big` — `clamp(52px, 7vw, 104px)`, `line-height: .86`, `font-stretch: 75%`
   - `.mid` — `clamp(34px, 3.6vw, 50px)`, `line-height: .95`, `font-stretch: 78%`
   - `.small` — `25px`, `line-height: 1.05`, `font-stretch: 85%`
+  - `.keep` — `white-space: nowrap` (resets to `normal` below `300px`) to keep short phrases and `for ₹{budget}?` from splitting awkwardly.
 - **Numeric alignment**: `.num` applies `font-variant-numeric: tabular-nums`.
 
 ---
@@ -70,7 +71,7 @@ Defined in `:root` and `:root.dark` inside [styles/app.css](styles/app.css):
 
 - **Theme**: Managed by [ThemeContext.tsx](contexts/ThemeContext.tsx) (`light`, `dark`, `system`), toggling `.dark` on `<html>` and initialized synchronously in [index.html](index.html) before React mounts to avoid flash.
 - **Motion**: Pure CSS transitions and keyframes (`.slide` nav/tab/switch underline, `.sk` pulse skeletons, `.spin` loader, `@keyframes drop` / `rise` for `Picker`). Respects `@media (prefers-reduced-motion: reduce)`. (`framer-motion` is no longer used.)
-- **Zoom**: `html` sets `touch-action: manipulation` (Batch 1) to prevent double-tap zoom while keeping pinch-zoom available *(pending phone test)*.
+- **Zoom & scrollbars**: `html, body` hide the default root vertical scrollbar (`scrollbar-width: none`, `::-webkit-scrollbar { display: none }`, `-ms-overflow-style: none`) so viewport width stays constant across short/tall pages and modals. `html` currently sets `touch-action: manipulation` (stops double-tap zoom only — **pinch-zoom still persists in PWA**; full Option B block queued in `CONTEXT.md`).
 
 ---
 
@@ -83,6 +84,7 @@ Breakpoints actually defined in [styles/app.css](styles/app.css):
 | `max-width: 1000px` | Single-column vendor/profile columns, 3-column fact tiles, 2-column home picks & footer |
 | `max-width: 760px` | Bottom `TabBar` visible; mobile `body` bottom padding; 2-column stall grid; single-column splits cards; full-height inbox toggling list vs thread; bottom-sheet `Picker`; `foldbtn` hides secondary filters; `.maker` stacks vertically with `aspect-ratio: 1` |
 | `max-width: 420px` | Single-column footer places; keeps `.two` side-by-side (`minmax(0, 1fr) minmax(0, 1fr)`) |
+| `max-width: 300px` | Resets `.keep` to `white-space: normal` so ultra-narrow screens don’t overflow |
 | `max-width: 359px` / `350px` | Compact studio credit font and 2×2 `.mefacts` grid on profile |
 
 ---
@@ -160,9 +162,11 @@ QueryClientProvider
 
 ## 8. Key Page Notes
 
+- **Home (`Home.tsx`)**: Hero meal heading changes by local browser hour (`breakfast` 5–10, `lunch` 11–15, `a snack` 16–18, `dinner` 19–22, `a late bite` 23–4), with `{meal}` and `for ₹{budget}?` wrapped in `.keep`.
 - **Vendors (`VendorList.tsx`)**: Text search (name, cuisine, origin, dishes), max meal price filter, campus place chips, origin filters, hidden gems toggle, collapsible secondary filters on mobile, sort options (`Our picks`, `Nearest to me`, `Cheapest meal`, `Priciest meal`, `Best rated`, `Lowest rated`, `Least busy`). *Queued:* fuzzy + ghost search (Batch 2).
 - **Vendor detail (`VendorDetail.tsx`)**: Wide signboard face (or `.paint` fallback), action chips (`Phone`, `Maps`, `Photos (N)`, `Share`), fact tiles, Menu/Reviews animated `.switch`, multi-column navy menu board with checkbox plate builder and sticky yellow split bar, review star selector modal, menu photo modal. *Known mobile issue under review (Batch 2):* vendor photo album modal (`loading="lazy"` inside scrollable grid modal, missing `height: auto` / `onError` fallback, `.shop .acts` horizontal scroll clipping).
-- **Splits (`MealSplits.tsx`)**: Split cards with `.seats` visual blocks, `Start a split` modal with `.two` aligned grid (`align-items: end; minmax(0, 1fr)`) and fixed `date`/`time` inputs (`-webkit-appearance: none; height: 50px; min-width: 0; max-width: 100%`).
+- **Splits (`MealSplits.tsx`)**: Split cards with `.seats` visual blocks, `Start a split` modal with `.two` aligned grid (`align-items: end; minmax(0, 1fr)`) and fixed `date`/`time` inputs (`-webkit-appearance: none; height: 50px; min-width: 0; max-width: 100%`). *Queued (Batch 2):* verified creator tick before title + participant verification lookup, and host-accept-first DM gating.
+- **Profile & Inbox (`Profile.tsx`, `Inbox.tsx`)**: *Queued (Batch 2):* flex-aligned proportional `VerifiedBadge` beside `h1.big` on Profile and non-clipped badges in Inbox sidebar/header.
 - **About (`AboutUs.tsx`)**: Orange hero, 3 stat `.sign` tiles, navy `.maker` section with founder photo (`public/developer.jpg`, now `400x400`), Building It Live link + email, and 4 contact links (`LinkedIn`, `GitHub`, `@kalash.who`, `justkalesh@gmail.com`). *Visual review note:* `.maker img` in `styles/app.css` still has `aspect-ratio: 4/5` (desktop; `1` on mobile) and `filter: brightness(1.5) contrast(1.05)` from the previous portrait.
 
 ---

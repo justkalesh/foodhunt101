@@ -19,7 +19,7 @@ Campus food discovery, menu browsing, meal splitting, real-time chat, and AI rec
 | **Styling** | Custom CSS (`styles/app.css`) | "Sign-painter's enamel" theme + self-hosted `Anek Latin` woff2 |
 | **State / Cache** | TanStack Query v5 | Server-state caching with `offlineFirst` network mode |
 | **Backend (BaaS)** | Supabase | PostgreSQL + RLS + Auth + Realtime + Storage (`images`) |
-| **Email (OTP)** | Nodemailer (`smtp.gmail.com:465`) | `@lpu.in` student verification codes |
+| **Email (OTP)** | `cloudflare:sockets` TLS SMTP (prod) + Nodemailer (dev) | `@lpu.in` student verification codes via Gmail |
 | **AI / ML** | Google Gemini API (`@google/generative-ai`) | FoodieBot chatbot + menu OCR scanning |
 | **Push Notifications** | Firebase Cloud Messaging + Firebase Admin | Real-time push notifications |
 | **Image Handling** | Canvas API + Supabase Storage | Client-side JPEG compression & upload |
@@ -50,7 +50,8 @@ Food-hunt-master/
 │           └── verify.js     # Verify @lpu.in code
 ├── server/                   # Shared server logic (used by dev & production)
 │   ├── collegeEmail.js       # OTP generation, HMAC hash, cooldown & daily cap
-│   ├── gmail.js              # Nodemailer Gmail SMTP transport
+│   ├── gmail.js              # Nodemailer Gmail SMTP transport (local dev only)
+│   ├── gmailWorkers.js       # cloudflare:sockets TLS SMTP (production CF Pages)
 │   └── switches.js           # Shared feature flags (LPU_VERIFICATION_ON)
 ├── components/
 │   ├── Band.tsx              # Coloured page header band + Reading wrapper
@@ -133,6 +134,7 @@ Food-hunt-master/
 ├── migrations/               # 12 SQL migration files (001–008 incl. 002a–002d)
 ├── tests/
 │   ├── college_email.test.ts # @lpu.in OTP verification unit tests
+│   ├── gmail_workers.test.ts # cloudflare:sockets SMTP sender tests
 │   └── split_limit.test.ts   # Split request rate-limit tests
 ├── public/                   # Icons, developer.jpg, SW, _redirects, robots/sitemap
 ├── dataconnect/              # Legacy Firebase Data Connect config (unused)
@@ -384,9 +386,10 @@ Students verify their campus identity with a 6-digit code emailed to their `@lpu
 - Private `college_email_verifications` table (migration `008`, `service_role` only).
 - 10-minute code expiry, 1-minute resend cooldown, max 5 sends / 5 tries, max 450 emails/day cap.
 - Controlled by `LPU_VERIFICATION_ON` in [server/switches.js](server/switches.js) (currently `true`).
-- Sent via Gmail SMTP ([server/gmail.js](server/gmail.js)); locally logs to terminal if Gmail env vars are absent and `SHOW_CODES=true`.
+- Sent via Gmail SMTP over port `465`: [server/gmailWorkers.js](server/gmailWorkers.js) (`cloudflare:sockets`, no `node:*` deps) in production Cloudflare Pages, and [server/gmail.js](server/gmail.js) (`nodemailer`) in local Vite dev (logs to terminal when Gmail env vars are absent and `SHOW_CODES=true`).
+- Failed email sends decrement `sends` (so transient errors don’t cause `429` lockouts) and return `503` (so Cloudflare preserves JSON error text). Accidental quotes around `GMAIL_USER`/`GMAIL_APP_PASSWORD` are stripped in production.
 
-**Key files:** [CollegeEmailVerification.tsx](components/CollegeEmailVerification.tsx), [server/collegeEmail.js](server/collegeEmail.js), [server/gmail.js](server/gmail.js)
+**Key files:** [CollegeEmailVerification.tsx](components/CollegeEmailVerification.tsx), [server/collegeEmail.js](server/collegeEmail.js), [server/gmailWorkers.js](server/gmailWorkers.js), [server/gmail.js](server/gmail.js)
 
 ### 7. AI Chatbot (FoodieBot)
 
@@ -551,13 +554,13 @@ Deployed on **Cloudflare Pages** (project **`food-hunt`**):
 - Static output: `dist/`
 - API routes: `functions/api/` (routed via `functions/_routes.json`)
 - SPA fallback: `public/_redirects`
-- Deployments are **manual via Wrangler** (GitHub auto-deploy is not connected):
+- **GitHub auto-deploy is connected** on `master` → project `food-hunt` (`npm run build`, output `dist`). Manual fallback:
 
 ```bash
 npm run build && npx wrangler pages deploy dist --project-name food-hunt --branch master
 ```
 
-*(Note: `package.json`'s `deploy` script still references `foodhunt101` — use `food-hunt`.)*
+*(Note: do **not** add `pages_build_output_dir` to `wrangler.toml` while managing env vars in the Cloudflare Dashboard, or Dashboard `Text` variables stop injecting into Vite builds. `package.json`'s `deploy` script still references `foodhunt101` — use `food-hunt`.)*
 
 ---
 

@@ -9,9 +9,9 @@
 
 ## Project Overview
 
-Food-Hunt is a full-stack web application (with Android hybrid support via Capacitor) that helps LPU students discover campus food vendors, share meals through a splitting system, chat in real time, verify their `@lpu.in` student status, and get AI-powered food recommendations. It is deployed on Cloudflare Pages at `https://food-hunt.app` (project name `food-hunt`; manual Wrangler deploys — GitHub auto-deploy is not connected).
+Food-Hunt is a full-stack web application (with Android hybrid support via Capacitor) that helps LPU students discover campus food vendors, share meals through a splitting system, chat in real time, verify their `@lpu.in` student status, and get AI-powered food recommendations. It is deployed on Cloudflare Pages at `https://food-hunt.app` (project name `food-hunt`; **GitHub auto-deploy is now connected** from `master`).
 
-**Current Status:** Live on `https://food-hunt.app`. `CODE_REVIEW_STATUS.md` has been removed (obsolete checklist from the pre-redesign era). Current local branch (`master`, on top of `52fc841`) contains **uncommitted Batch 1 fixes and founder photo replacement** (see [Recent Changes & Current State](#recent-changes--current-state)).
+**Current Status:** Live on `https://food-hunt.app`. `CODE_REVIEW_STATUS.md` was removed (obsolete checklist from the pre-redesign era). `origin/master` is at `832bfdf` (live `@lpu.in` email verification working via `cloudflare:sockets`, email safety polish `5413e51`, time-aware hero meal word + tagline wrapping `832bfdf`).
 
 ---
 
@@ -25,7 +25,7 @@ Food-Hunt is a full-stack web application (with Android hybrid support via Capac
 | **Styling** | Custom CSS ([styles/app.css](styles/app.css)) | "Sign-painter's enamel" theme + self-hosted `Anek Latin` woff2 |
 | **State / Cache** | TanStack Query v5 | Server-state caching + `offlineFirst` network mode |
 | **Backend (BaaS)** | Supabase (PostgreSQL + Auth + Realtime + Storage) | Primary database, RLS, auth, realtime subscriptions, image bucket (`images`) |
-| **Email (OTP)** | Nodemailer (`smtp.gmail.com:465`) | `@lpu.in` verification codes via Gmail app password |
+| **Email (OTP)** | `cloudflare:sockets` TLS SMTP (prod) + Nodemailer (dev) | `@lpu.in` verification codes via `smtp.gmail.com:465` |
 | **AI / ML** | Google Gemini API (`@google/generative-ai` + Route429 worker) | FoodieBot chatbot + menu OCR scanning |
 | **Push Notifications** | Firebase Cloud Messaging + Firebase Admin | Web/mobile push notifications (legacy Firestore/Data Connect configs unused) |
 | **Image Handling** | Canvas API + Supabase Storage | Client-side JPEG resize/compression + upload |
@@ -53,11 +53,12 @@ Food-hunt-master/
 │       ├── scan-menu.js         # Production menu OCR endpoint
 │       ├── send-push.js         # Production push notification sender
 │       └── college-email/
-│           ├── send.js          # POST /api/college-email/send (uses server/gmail.js)
+│           ├── send.js          # POST /api/college-email/send (uses server/gmailWorkers.js)
 │           └── verify.js        # POST /api/college-email/verify
 ├── server/                      # Shared server-side modules (dev + CF Pages)
 │   ├── collegeEmail.js          # @lpu.in OTP logic, HMAC hashing, rate & daily caps
-│   ├── gmail.js                 # Nodemailer Gmail SMTP sender
+│   ├── gmail.js                 # Nodemailer Gmail SMTP sender (local Vite dev only)
+│   ├── gmailWorkers.js          # cloudflare:sockets TLS SMTP sender (production CF Pages)
 │   └── switches.js              # Shared feature flags (LPU_VERIFICATION_ON)
 ├── components/
 │   ├── Band.tsx                 # Coloured top band + Reading layout wrapper
@@ -152,6 +153,7 @@ Food-hunt-master/
 │   └── 008_college_email_verification.sql
 ├── tests/
 │   ├── college_email.test.ts    # @lpu.in email verification tests
+│   ├── gmail_workers.test.ts    # cloudflare:sockets SMTP sender tests
 │   └── split_limit.test.ts      # Split join request rate-limit tests
 ├── public/                      # Icons, developer.jpg (400x400), SW, SEO files, _redirects
 ├── android/                     # Capacitor Android project
@@ -198,7 +200,7 @@ Variable names referenced in code (never commit values):
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Server only | Firebase Admin SDK service account JSON |
 | `CAPACITOR_BUILD` | Build time | When `'true'`, sets Vite `base: ''` for Capacitor packaging |
 
-> **Pre-deploy reminder:** Before deploying LPU email verification to production, make sure `GMAIL_USER` and `GMAIL_APP_PASSWORD` are set in Cloudflare Pages Dashboard → Settings → Environment Variables, and confirm `nodejs_compat` is active on project `food-hunt`.
+> **Cloudflare config warning:** Do **not** add `pages_build_output_dir = "dist"` to `wrangler.toml` while managing env vars in the Cloudflare Dashboard — doing so switches Pages to file-managed mode and wipes/ignores Dashboard `Text` variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`, `VITE_FIREBASE_*`). `server/gmailWorkers.js` uses `cloudflare:sockets` and requires **no** `nodejs_compat` flag. All `VITE_*` vars go in as **`Text`**; `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_KEY`, `GMAIL_USER`, and `GMAIL_APP_PASSWORD` go in as **`Secret`** (under Production).
 
 ---
 
@@ -213,7 +215,7 @@ npx vitest run    # Run unit tests (tests/college_email.test.ts, tests/split_lim
 
 ### Deployment (Cloudflare Pages)
 
-Deployments are run manually via Wrangler to project **`food-hunt`**:
+GitHub auto-deploy is **connected** (`justkalesh/foodhunt101`, branch `master` → Cloudflare Pages project **`food-hunt`**, build command `npm run build`, output dir `dist`). Optional manual fallback:
 
 ```bash
 npm run build && npx wrangler pages deploy dist --project-name food-hunt --branch master
@@ -281,26 +283,31 @@ Consolidated base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) (UUID
 ### Last committed (`52fc841`)
 - Fixed mobile signed-out `/inbox` and `/profile` redirect glitch by rendering `<Login stay />` in place. Deployed manually to Cloudflare Pages project `food-hunt`.
 
-### Current uncommitted local changes (Batch 1 + founder photo)
-- `.gitignore` — added `design-preview/`
-- `pages/AboutUs.tsx` — founder email updated to `justkalesh@gmail.com` (`@kalash.who` kept on About only); added Building It Live email (`buildingitlive@gmail.com`); updated founder image `width`/`height` to `400x400` (**verified**)
-- `public/developer.jpg` — replaced with uploaded `400x400` portrait (visual check on `/about` pending for `brightness(1.5)` / `aspect-ratio: 4/5` in `styles/app.css`)
-- `index.html` — JSON-LD `sameAs` Instagram updated to `@foodhunt.app`
-- `api/chat.js` — `@foodhunt101lpu` → `@foodhunt.app` + added Building It Live details (note `functions/api/chat.js` not yet reconciled)
-- `server/switches.js` — `LPU_VERIFICATION_ON = true` (**verified live in dev**, Gmail SMTP returned `250 2.0.0 OK`)
-- `functions/api/college-email/send.js` — wired `sendCode` from `server/gmail.js`
-- `components/CollegeEmailVerification.tsx` — hint updated to mention Junk / Quarantined emails
-- `styles/app.css` — fixed `date`/`time` input overflow and `.two` row alignment (**verified fixed**); added `touch-action: manipulation` on `html` (**pending phone test**)
-- `CODE_REVIEW_STATUS.md` — deleted as obsolete; `README.md`, `CONTEXT.md`, `DESIGN.md` updated to match codebase
+### Deployed (`79b6595` → `3114067` + email safety fixes)
+- **Batch 1 & Docs (`79b6595`):** `.gitignore` ignores `design-preview/`; `CODE_REVIEW_STATUS.md` removed; `CONTEXT.md`, `DESIGN.md`, `README.md` audited and rewritten; `AboutUs.tsx` updated (`justkalesh@gmail.com`, Building It Live email, `400x400` `public/developer.jpg`); `index.html` JSON-LD & `api/chat.js` updated to `@foodhunt.app` (+ Building It Live info); `server/switches.js` enabled `LPU_VERIFICATION_ON = true`; `CollegeEmailVerification.tsx` mentions Junk / Quarantined emails; `styles/app.css` fixed `date`/`time` overflow, `.two` alignment, hid root vertical scrollbar (`html, body`), and added `touch-action: manipulation`.
+- **Cloudflare-native SMTP (`fb122cb`, `3114067`):** Added `server/gmailWorkers.js` (`cloudflare:sockets`, implicit TLS on `smtp.gmail.com:465`, `AUTH PLAIN`, zero `node:*` imports) + `tests/gmail_workers.test.ts`; wired into `functions/api/college-email/send.js`. Removed `pages_build_output_dir` from `wrangler.toml` so Dashboard `Text` variables (`VITE_*`) continue injecting. **Verified live on `food-hunt.app`** (`send` → `200`, `verify` → `409` duplicate email guard working with `buildingitlive@gmail.com` app password).
+- **Email reliability polish (`5413e51`):** `server/collegeEmail.js` decrements `sends` on any failed send (prevents false `429` lockout) and returns `503` instead of `502` (prevents Cloudflare from replacing JSON error text with its HTML 502 page). `server/gmailWorkers.js` strips accidental surrounding quotes from copied `.env` credentials.
+- **Unit tests (`npx vitest run`):** 3 files, 19 tests passing.
 
-Unit tests (`npx vitest run`): 2 files, 15 tests passing as of Batch 1.
+### Time-aware hero & tagline wrapping (`832bfdf`)
+- `pages/Home.tsx` — hero meal word changes by local browser hour (`breakfast` 5–10, `lunch` 11–15, `a snack` 16–18, `dinner` 19–22, `a late bite` 23–4); wrapped `{meal}` and `for ₹{budget}?` in `<span className="keep">`.
+- `styles/app.css` — added `.keep { white-space: nowrap; }` (resets below `300px`), `.hero .giant { line-height: .92 }`, and tuned `.giant` scale across desktop (`clamp(58px, 8.8vw, 148px)`) and mobile (`clamp(46px, 15.5vw, 108px)`) so every tagline wraps cleanly from `320px` up (`AboutUs`, `Home`, `Gate`).
 
 ### Queued / Open Work
-- **Immediate checks:** Phone Wi-Fi preview (likely campus Wi-Fi client isolation on `10.36.101.77/20` or Windows Firewall blocking port 3000), `/about` visual check for new `developer.jpg`, phone zoom check (`touch-action: manipulation`).
-- **Batch 2:** Vendor photo album mobile fix (code audit complete — suspects: `loading="lazy"` inside scrollable modal, `.mbody` grid vs flex + missing `height: auto`, no `onError` / duplicate `key={url}`, `.shop .acts` horizontal clip, immediate delete-before-save in `ImageUpload.tsx`); fuzzy ("elastic") + ghost search on `VendorList`.
+- **Immediate checks:** Phone Wi-Fi preview (likely campus Wi-Fi client isolation on `10.36.101.77/20` or Windows Firewall blocking port 3000), `/about` visual check for new `developer.jpg` (`brightness(1.5)` / `aspect-ratio: 4/5`), DevTools check of updated `.giant` taglines at `320px` / `768px` / `1440px`, and **PWA zoom still persists** (current `touch-action: manipulation` only stops double-tap zoom, NOT pinch-zoom — Option B needed: `maximum-scale=1.0, user-scalable=no` + `touch-action: pan-x pan-y` + iOS `gesturestart`/`gesturechange` guard, accessibility trade-off noted).
+- **Batch 2 (UI, Search & Verification Polish):**
+  - Vendor photo album mobile fix (code audit complete — suspects: `loading="lazy"` inside scrollable modal, `.mbody` grid vs flex + missing `height: auto`, no `onError` / duplicate `key={url}`, `.shop .acts` horizontal clip, immediate delete-before-save in `ImageUpload.tsx`).
+  - Fuzzy ("elastic") + ghost search on `VendorList`.
+  - **Verified badge alignment & placement:**
+    - `Profile.tsx` (`h1.big`): fixed `34px` badge with `vertical-align: -0.1em` sits low next to `Kalash` — switch to flex `align-items: center` with `em`-scaled badge.
+    - `MealSplits.tsx`: add aligned tick **in front of the split heading** for verified creators, fetch `is_verified` for all seat participant IDs (not just `creator_id`), and align ticks on `Host` / `Taken` / `You` seats (decide: title + seats vs title only).
+    - `Inbox.tsx`: switch sidebar/header rows to flex `align-items: center` + `flex: none` badge (prevents `.cut` clipping), replace `c.id.split('_')` with `c.participants`, and fetch `is_verified` when opening a fresh chat via search/`?userId=`.
+  - **Host-accept-first DM gating (split join requests):**
+    - User A (host) sees User B's split-request DM + Accept/Decline card immediately; User B **cannot see** that DM in Inbox, unread badge (`useUnread`), search, or `?userId=` until User A accepts (User B can still withdraw from `/splits`). Accepting unlocks it; declining deletes it.
+    - *Decisions to pick when starting this batch:* (1) keep pre-existing open chats between A & B visible (only hide chats created for a pending request), and (2) **Option A** (app-layer filter in `mockDatabase.ts` + `Inbox.tsx`, zero SQL migration) **vs Option B** (real DB enforcement via migration `009`: `hidden_for uuid[]`, updated `conversations` RLS, and `cancelRequest` handling).
 - **Batch 3 (Security):** Injection protection across all inputs + `ilike` escaping + URL scheme validation; `public/_headers` (clickjacking / CSP `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`); forgot-password & CSRF/CORS audit; JWT & auth enforcement on `/api/send-push` and `/api/scan-menu` (currently no auth/admin check); rate limiting & prompt hardening on `/api/chat`; reconcile `api/chat.js` vs `functions/api/chat.js`.
 - **Batch 4 (Features):** Public read-only vendor API / proxy with caching & rate limits; first-visit walkthrough tutorial.
-- **Known bugs noted (not yet fixed):** `scan-menu.js` strips decimals from prices (`45.50` → `4550`); `mockDatabase.ts` review `+5` loyalty points reverted by trigger `006`/`008`; `mockDatabase.ts` calls `supabase.auth.admin.createUser` in browser; `getReviews` does not join reviewer names; `AdminDashboard` "Active vendors" counts inactive rows; stale `package.json` `deploy` project name (`foodhunt101`); stale `PrivacyPolicy.tsx`, `TermsAndConditions.tsx`, `public/sitemap.xml`.
+- **Known bugs noted (not yet fixed):** `scan-menu.js` strips decimals from prices (`45.50` → `4550`); `mockDatabase.ts` review `+5` loyalty points reverted by trigger `006`/`008`; `mockDatabase.ts` calls `supabase.auth.admin.createUser` in browser; `getReviews` does not join reviewer names; `AdminDashboard` "Active vendors" counts inactive rows; `public/_redirects` `/* /index.html 200` emits harmless infinite-loop warning on Cloudflare; stale `package.json` `deploy` project name (`foodhunt101`); stale `PrivacyPolicy.tsx`, `TermsAndConditions.tsx`, `public/sitemap.xml`; optional `index.html` preloader `"Finding lunch…"` not yet time-aware.
 
 ---
 
