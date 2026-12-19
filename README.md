@@ -5,116 +5,186 @@
 <h1 align="center">Food-Hunt</h1>
 <h3 align="center">Find Food, Find Friends.</h3>
 
+Campus food discovery, menu browsing, meal splitting, real-time chat, and AI recommendations built for LPU (Lovely Professional University) students. Live at [food-hunt.app](https://food-hunt.app).
+
+---
+
 ## Tech Stack Overview
 
-| Layer                  | Technology                    | Purpose                               |
-| ---------------------- | ----------------------------- | ------------------------------------- |
-| **Frontend**           | React 19 + TypeScript         | Modern UI with hooks                  |
-| **Build Tool**         | Vite 6                        | Fast HMR development                  |
-| **Routing**            | React Router DOM 7            | Hash-based SPA routing                |
-| **Backend (BaaS)**     | Supabase                      | PostgreSQL + Auth + Realtime          |
-| **AI/ML**              | Google Gemini API             | Chatbot + Menu OCR scanning           |
-| **Push Notifications** | Firebase Cloud Messaging      | Real-time notifications               |
-| **Image Handling**     | Canvas API + Supabase Storage | Client-side compression & upload      |
-| **Icons**              | Lucide React                  | Icon library                          |
-| **Deployment**         | Cloudflare Pages              | Static hosting + serverless functions |
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| **Frontend** | React 19 + TypeScript | UI with hooks and lazy-loaded routes |
+| **Build Tool** | Vite 6 + `vite-plugin-pwa` | Fast HMR dev server, builds, PWA service worker & manifest |
+| **Routing** | React Router DOM 7 (`BrowserRouter`) | Client-side SPA routing |
+| **Styling** | Custom CSS (`styles/app.css`) | "Sign-painter's enamel" theme + self-hosted `Anek Latin` woff2 |
+| **State / Cache** | TanStack Query v5 | Server-state caching with `offlineFirst` network mode |
+| **Backend (BaaS)** | Supabase | PostgreSQL + RLS + Auth + Realtime + Storage (`images`) |
+| **Email (OTP)** | Nodemailer (`smtp.gmail.com:465`) | `@lpu.in` student verification codes |
+| **AI / ML** | Google Gemini API (`@google/generative-ai`) | FoodieBot chatbot + menu OCR scanning |
+| **Push Notifications** | Firebase Cloud Messaging + Firebase Admin | Real-time push notifications |
+| **Image Handling** | Canvas API + Supabase Storage | Client-side JPEG compression & upload |
+| **Icons & Toasts** | Lucide React + `react-hot-toast` | Icon library & notifications |
+| **Mobile** | Capacitor 8 (Android) | Hybrid Android app wrapper (`com.foodhunt.app`) |
+| **Testing** | Vitest | Unit tests |
+| **Deployment** | Cloudflare Pages + Wrangler | Static hosting (`dist/`) + Pages Functions (`functions/api/`) |
 
 ---
 
 ## Project Structure
 
-```
-Food-Hunt/
-├── android/                # Capacitor Android project
-├── api/                    # Serverless API handlers (local dev)
-│   ├── chat.js            # AI chatbot endpoint
-│   ├── scan-menu.js       # Menu image OCR
-│   └── send-push.js       # Push notification sender
-├── functions/api/          # Cloudflare Pages Functions (production)
-│   ├── chat.js            # AI chatbot endpoint
-│   ├── scan-menu.js       # Menu image OCR
-│   └── send-push.js       # Push notification sender
+```text
+Food-hunt-master/
+├── android/                  # Capacitor Android project
+├── api/                      # Local dev serverless API handlers (Vite middleware)
+│   ├── chat.js               # AI chatbot endpoint (Route429 fetch, gemini-3.6-flash)
+│   ├── scan-menu.js          # Menu image OCR (gemini-flash-latest)
+│   └── send-push.js          # Push notification sender (FCM)
+├── functions/                # Cloudflare Pages Functions (production)
+│   ├── _routes.json          # Routing config (/api/*)
+│   └── api/
+│       ├── chat.js           # Production chatbot endpoint (@google/generative-ai)
+│       ├── scan-menu.js      # Production menu OCR endpoint
+│       ├── send-push.js      # Production push notification sender
+│       └── college-email/
+│           ├── send.js       # Send @lpu.in verification code
+│           └── verify.js     # Verify @lpu.in code
+├── server/                   # Shared server logic (used by dev & production)
+│   ├── collegeEmail.js       # OTP generation, HMAC hash, cooldown & daily cap
+│   ├── gmail.js              # Nodemailer Gmail SMTP transport
+│   └── switches.js           # Shared feature flags (LPU_VERIFICATION_ON)
 ├── components/
-│   ├── Chatbot.tsx        # AI assistant widget
-│   ├── Navbar.tsx         # Navigation bar
-│   ├── MegaFooter.tsx     # Rich footer with navigation
-│   ├── ConfirmationModal.tsx
-│   ├── CookieBanner.tsx
-│   ├── PageTransition.tsx # Animation wrapper
-│   └── ui/                 # Reusable UI component library
-│       ├── Button.tsx
-│       ├── Card.tsx
-│       ├── ImageUpload.tsx # Drag-and-drop image upload with compression
-│       ├── Input.tsx
-│       ├── Select.tsx
+│   ├── Band.tsx              # Coloured page header band + Reading wrapper
+│   ├── Chatbot.tsx           # Floating FoodieBot widget
+│   ├── CollegeEmailVerification.tsx # @lpu.in email verification UI
+│   ├── ConfirmationModal.tsx # Legacy confirmation modal
+│   ├── CookieBanner.tsx      # Cookie consent banner
+│   ├── Gate.tsx              # Split layout for auth pages
+│   ├── InstallAppPopup.tsx   # PWA install popup (7-day snooze)
+│   ├── LocationSelector.tsx  # Campus / custom saved location picker
+│   ├── MegaFooter.tsx        # Full footer (Home) + MiniFooter (inner pages)
+│   ├── Navbar.tsx            # Top bar + mobile bottom TabBar
+│   ├── OfflineBanner.tsx     # Offline status banner
+│   ├── ScrollToTop.tsx       # Route-change scroll reset
+│   ├── Stall.tsx             # VendorFace, Rating, busyWord, StallCard
+│   ├── VerifiedBadge.tsx     # Verified LPU student badge icon
+│   └── ui/
 │       ├── ConfirmationModal.tsx
-│       └── LoadingSpinner.tsx
+│       ├── Field.tsx         # Field, Area, Choice form controls
+│       ├── ImageUpload.tsx   # Drag-and-drop upload with compression
+│       ├── LoadingSpinner.tsx
+│       ├── Modal.tsx         # Focus-trapped portal modal
+│       └── Picker.tsx        # Custom dropdown (bottom sheet on mobile)
 ├── contexts/
-│   ├── AuthContext.tsx    # Authentication state + UID generation
-│   └── ThemeContext.tsx   # Dark/light/system mode
+│   ├── AuthContext.tsx       # Auth state, OAuth, 6-digit UID generation
+│   ├── LocationContext.tsx   # Selected location + campus spots + GPS
+│   └── ThemeContext.tsx      # Light / dark / system mode
 ├── hooks/
-│   └── usePushNotifications.ts
-├── pages/                  # 19 page components
-│   ├── Home.tsx           # Landing page
-│   ├── VendorList.tsx     # Browse vendors with filters
-│   ├── VendorDetail.tsx   # Vendor page + reviews + menu
-│   ├── MealSplits.tsx     # Meal splitting feature
-│   ├── Inbox.tsx          # Real-time chat with UID search
-│   ├── Profile.tsx        # User profile with UID display
-│   ├── AdminDashboard.tsx # Admin stats
-│   ├── AdminVendors.tsx   # Vendor management + AI scan
-│   ├── AdminUsers.tsx     # User management
-│   ├── AboutUs.tsx        # Developer info + social links
-│   ├── HelpCenter.tsx     # Direct chat with admin
-│   ├── Careers.tsx        # Placeholder page
-│   ├── OurTeam.tsx        # Placeholder page
-│   ├── PrivacyPolicy.tsx  # Full privacy policy
-│   └── TermsAndConditions.tsx # Terms of service
+│   ├── queryClient.ts        # TanStack Query client config (offlineFirst)
+│   ├── useAdmin.ts           # useAdminStats
+│   ├── useInstallPrompt.ts   # PWA install offer & OS detection
+│   ├── usePageMeta.ts        # Dynamic page title / meta / canonical / OG
+│   ├── useProfile.ts         # useProfile, useActivity, useUpdateProfile
+│   ├── usePushNotifications.ts
+│   ├── useSplits.ts          # useSplits, useMyRequests, useRequestJoin, useCreateSplit
+│   ├── useUnread.ts          # Realtime unread inbox count
+│   ├── useUserLocation.ts    # Geolocation + saved user addresses
+│   ├── useVendorRealtime.ts  # Realtime vendor status updates
+│   └── useVendors.ts         # Vendors, reviews, menu items, dish names hooks
+├── pages/                    # 22 page files (18 routed in App.tsx)
+│   ├── AboutUs.tsx           # Founder info, Building It Live, social links
+│   ├── AdminDashboard.tsx    # Admin overview + vendors/users tabs
+│   ├── AdminUsers.tsx        # User management tab
+│   ├── AdminVendors.tsx      # Vendor CRUD, menu editor, AI menu scan tab
+│   ├── Careers.tsx           # Placeholder page
+│   ├── CompleteProfile.tsx   # Post-OAuth profile setup
+│   ├── FAQ.tsx               # Frequently asked questions
+│   ├── Features.tsx          # Features showcase
+│   ├── HelpCenter.tsx        # Direct chat with team account
+│   ├── Home.tsx              # Landing page
+│   ├── Inbox.tsx             # Real-time chat + UID search + @vendor mentions
+│   ├── Login.tsx             # Email/password + Google OAuth
+│   ├── MealSplits.tsx        # Meal splitting feed + create/join/cancel
+│   ├── OurTeam.tsx           # Placeholder page
+│   ├── PrivacyPolicy.tsx     # Privacy policy
+│   ├── Profile.tsx           # User profile, activity, verification badge
+│   ├── Register.tsx          # Registration with validation
+│   ├── ResetPassword.tsx     # Password reset flow
+│   ├── TermsAndConditions.tsx # Terms of service
+│   ├── VendorDashboard.tsx   # Legacy vendor-role dashboard (unrouted)
+│   ├── VendorDetail.tsx      # Stall details, menu plate builder, photos, reviews
+│   └── VendorList.tsx        # Browse, search, filter & sort stalls
 ├── services/
-│   ├── supabase.ts        # Supabase client init
-│   ├── firebase.ts        # Firebase init
-│   ├── mockDatabase.ts    # API service layer (1400+ lines)
-│   ├── geminiService.ts   # AI service wrapper
-│   └── seeder.ts          # Database seeder
+│   ├── firebase.ts           # Firebase app & messaging init
+│   ├── geminiService.ts      # Client wrapper calling /api/chat
+│   ├── mockDatabase.ts       # Real central Supabase API layer (1,585 lines)
+│   ├── seeder.ts             # Legacy database seeder
+│   └── supabase.ts           # Supabase client init
+├── styles/
+│   ├── app.css               # Custom design system & responsive layout
+│   └── fonts/                # Self-hosted Anek Latin woff2 font files
 ├── utils/
-│   ├── sanitize.ts        # Input validation & sanitization
-│   ├── compressImage.ts   # Client-side image compression (Canvas API)
-│   └── uploadImage.ts     # Supabase Storage upload helper
+│   ├── compressImage.ts      # Canvas API JPEG compression
+│   ├── format.ts             # Currency, date, count, place helpers
+│   ├── location.ts           # Haversine distance & proximity sorting
+│   ├── notify.ts             # Toast wrapper (react-hot-toast)
+│   ├── sanitize.ts           # Input sanitization & INPUT_LIMITS
+│   ├── uploadImage.ts        # Supabase Storage upload/delete
+│   └── vendorStatus.ts       # Traffic level display helpers
+├── migrations/               # 12 SQL migration files (001–008 incl. 002a–002d)
 ├── tests/
-│   └── split_limit.test.ts # Split feature tests
-├── App.tsx                # Main router
-├── types.ts               # TypeScript interfaces
-├── capacitor.config.ts    # Android app config
-└── supabase_schema.sql    # Database schema + RLS
+│   ├── college_email.test.ts # @lpu.in OTP verification unit tests
+│   └── split_limit.test.ts   # Split request rate-limit tests
+├── public/                   # Icons, developer.jpg, SW, _redirects, robots/sitemap
+├── dataconnect/              # Legacy Firebase Data Connect config (unused)
+├── App.tsx                   # Main router + zones + global layout
+├── index.tsx                 # React DOM entry + QueryClientProvider
+├── index.html                # HTML shell, SEO/JSON-LD, preloader, IG fallback
+├── types.ts                  # TypeScript interfaces & enums
+├── capacitor.config.ts       # Capacitor Android config
+├── vite.config.ts            # Vite build + PWA + dev API middleware
+├── wrangler.toml             # Cloudflare Pages config (nodejs_compat)
+├── supabase_schema.sql       # Legacy database schema (v1)
+├── supabase_schema_v2.sql    # Consolidated base schema (v2)
+└── package.json              # Dependencies & scripts
 ```
 
 ---
 
-## Database Schema (Supabase/PostgreSQL)
+## Database Schema (Supabase / PostgreSQL)
+
+Base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) plus migrations `005`–`008` (`campus_locations`, `user_addresses`, `college_email_verifications`, `ON DELETE` cascades, and sensitive-column trigger). A `public_profiles` view also exists (`id, name, semester, role, pfp_url, loyalty_points`, granted to `authenticated`).
 
 ```mermaid
 erDiagram
     users ||--o{ reviews : writes
     users ||--o{ meal_splits : creates
+    users ||--o{ split_participants : joins
     users ||--o{ messages : sends
     users ||--o{ split_join_requests : makes
+    users ||--o{ user_addresses : saves
+    users ||--o| college_email_verifications : verifies
     vendors ||--o{ reviews : has
     vendors ||--o{ menu_items : contains
     vendors ||--o{ meal_splits : "split at"
     meal_splits ||--o{ split_join_requests : receives
+    meal_splits ||--o{ split_participants : has
     conversations ||--o{ messages : contains
 
     users {
-        text id PK
-        text uid UK "6-digit unique ID"
+        uuid id PK
+        text uid "6-digit sharing ID"
         text email UK
         text name
         text semester
-        text role
+        text role "default student"
         boolean is_disabled
         integer loyalty_points
         text active_split_id
         text pfp_url
+        boolean is_verified
+        timestamptz aadhaar_verified_at "legacy"
+        timestamptz created_at
+        timestamptz updated_at
     }
     vendors {
         uuid id PK
@@ -123,15 +193,26 @@ erDiagram
         text location
         text cuisine
         text origin_tag
-        text rush_level
+        text rush_level "low/mid/high"
         text logo_url
         text[] menu_image_urls
+        text contact_number
         numeric lowest_item_price
         numeric avg_price_per_meal
         integer popularity_score
         boolean is_active
         numeric rating_avg
         integer rating_count
+        integer sort_order
+        text recommended_item_name
+        numeric recommended_item_price
+        boolean is_featured
+        text maps_url
+        boolean is_accepting_orders
+        text traffic_level "low/moderate/high/very_busy"
+        timestamptz traffic_level_expires_at
+        timestamptz created_at
+        timestamptz updated_at
     }
     menu_items {
         uuid id PK
@@ -148,51 +229,82 @@ erDiagram
     }
     reviews {
         uuid id PK
-        text user_id FK
+        uuid user_id FK
         uuid vendor_id FK
         integer rating
         text review_text
+        timestamptz created_at
     }
     meal_splits {
         uuid id PK
-        text creator_id FK
+        uuid creator_id FK
         text creator_name
         uuid vendor_id FK
+        text vendor_name
         text dish_name
         numeric total_price
         integer people_needed
         text time_note
-        timestamp split_time
+        timestamptz split_time
         boolean is_closed
+        timestamptz created_at
     }
     split_participants {
         uuid id PK
         uuid split_id FK
-        text user_id FK
-        timestamp joined_at
+        uuid user_id FK
+        timestamptz joined_at
         text status "joined/left/removed"
     }
     conversations {
         text id PK
-        text[] participants
+        uuid[] participants
         jsonb participant_details
         jsonb last_message
         jsonb unread_counts
+        timestamptz updated_at
     }
     messages {
         uuid id PK
         text conversation_id FK
-        text sender_id FK
-        text receiver_id FK
+        uuid sender_id FK
+        uuid receiver_id FK
         text content
         boolean is_read
         uuid request_id FK
+        timestamptz created_at
     }
     split_join_requests {
         uuid id PK
         uuid split_id FK
-        text requester_id FK
-        text status
+        uuid requester_id FK
+        text status "default pending"
+        timestamptz created_at
+    }
+    campus_locations {
+        uuid id PK
+        text name UK
+        double latitude
+        double longitude
+    }
+    user_addresses {
+        uuid id PK
+        uuid user_id FK
+        text name
+        double latitude
+        double longitude
+        timestamptz created_at
+    }
+    college_email_verifications {
+        uuid user_id PK
+        text email
+        text code_hash
+        timestamptz expires_at
+        integer attempts
+        timestamptz sent_at
+        timestamptz window_start
+        integer sends
+        timestamptz verified_at
     }
 ```
 
@@ -206,7 +318,7 @@ erDiagram
 flowchart TD
     A[User opens app] --> B{Has session?}
     B -->|Yes| C[Fetch profile from users table]
-    B -->|No| D[Show Login/Register]
+    B -->|No| D[Show Login / Register or in-place Login on Inbox & Profile]
     C -->|Profile exists| E[Set user state]
     C -->|No profile| F[Redirect to Complete Profile]
     D --> G[Email/Password or Google OAuth]
@@ -215,241 +327,157 @@ flowchart TD
     I --> E
 ```
 
-**Key file:** [AuthContext.tsx](file:///c:/Important/Code/Food-Hunt/contexts/AuthContext.tsx)
-
-- Uses Supabase Auth for email/password and Google OAuth
-- Maintains `needsCompletion` flag for OAuth users needing profile setup
-- Syncs auth state with `users` table profile
-- Uses `isAuthInProgress` ref guard to prevent race conditions between `onAuthStateChange` listener and in-flight signup/login (avoids false `needsCompletion` redirect when the profile row hasn't been inserted yet)
-
----
+**Key file:** [AuthContext.tsx](contexts/AuthContext.tsx)
+- Supabase Auth for email/password and Google OAuth; `needsCompletion` routes incomplete OAuth users to `/complete-profile`.
+- Uses an `isAuthInProgress` ref guard to avoid race conditions between `onAuthStateChange` and in-flight signup/login.
+- Signed-out `/inbox` and `/profile` render `<Login stay />` in place instead of redirecting.
 
 ### 2. Vendor Discovery
 
-Users can browse food vendors with filtering and sorting:
+Filter by search (stall name, cuisine, origin, menu dishes), max meal price, campus place, origin (`North`, `South`, `West`, `Chinese`, `Indo-Chinese`, `Other`), and hidden gems.
 
-- **Origin filters**: North, South, West, Chinese, Indo-Chinese
-- **Rush level indicators**: Low/Mid/High crowd levels
-- **Sorting**: By rating, price, popularity
+Sort options: `Our picks`, `Nearest to me`, `Cheapest meal`, `Priciest meal`, `Best rated`, `Lowest rated`, `Least busy`.
 
-**Key file:** [VendorList.tsx](file:///c:/Important/Code/Food-Hunt/pages/VendorList.tsx)
+**Key file:** [VendorList.tsx](pages/VendorList.tsx)
 
----
+### 3. Vendor Details, Menu Plate & Reviews
 
-### 3. Vendor Details & Reviews
+- Contact number, Google Maps link, menu photo modal, share action, live/usual traffic indicator.
+- Multi-column menu board grouped by category with S/M/L/XL variants, stall's pick badge, and checkbox plate totalizer that prefills a meal split.
+- Star reviews (1–5) and text review submission. *(Note: `mockDatabase.ts` attempts to award `+5` loyalty points on review, but the `protect_user_sensitive_columns` DB trigger in migrations `006`/`008` currently reverts client updates to `loyalty_points` for non-admins.)*
 
-Each vendor page shows:
-
-- Contact info, location, cuisine type
-- **Dynamic menu** with category sections and size variants (S/M/L/XL pricing)
-- **Reviews system** with star ratings (1-5) and text
-- Review submission awards +5 loyalty points
-
-**Key file:** [VendorDetail.tsx](file:///c:/Important/Code/Food-Hunt/pages/VendorDetail.tsx)
-
----
+**Key file:** [VendorDetail.tsx](pages/VendorDetail.tsx)
 
 ### 4. Meal Splitting System
-
-The core social feature allowing students to share meals:
 
 ```mermaid
 flowchart TD
     A[User creates split] --> B[Select vendor & dish]
-    B --> C[Set price, people needed, time]
+    B --> C[Set price, people needed, date/time]
     C --> D[Split appears in feed]
     E[Other user sees split] --> F[Request to Join]
     F --> G[Automated message sent to creator]
     G --> H{Creator decision}
-    H -->|Accept| I[User added to split + auto-message sent]
-    H -->|Decline| J[Chat deleted from both users]
+    H -->|Accept| I[User added to split_participants + auto-message]
+    H -->|Decline| J[Conversation deleted for both users]
     I --> K{Split full?}
     K -->|Yes| L[Split closes]
     K -->|No| D
 ```
 
-**Key file:** [MealSplits.tsx](file:///c:/Important/Code/Food-Hunt/pages/MealSplits.tsx)
-
-**Business rules:**
-
-- Rate limit: 5 join requests per 3-hour slot
-- Time conflict: Can't create splits within 4 hours of existing ones
-- Closed splits hidden from non-members
-- **Expired splits** auto-deleted when the page loads (past `split_time`)
-- **Accept** sends auto-message: _"Hey! Great news 🎉 I'd be delighted to have you join my split!"_
-- **Decline** deletes the entire conversation from both users' inboxes
-- Accept/Decline buttons hidden for expired splits (shows "Split expired" label)
-- Profile auto-clears `active_split_id` if the linked split is expired
-
----
+**Key file:** [MealSplits.tsx](pages/MealSplits.tsx)
+- Rate limit: 5 join requests per 3-hour slot (`getRateLimitSlot()`).
+- Time conflict: blocks creating a split within 4 hours of another open split you joined.
+- Accept sends: `"Hey! Great news 🎉 I'd be delighted to have you join my split for {dish_name}! See you there! 🍕"`
+- Decline deletes the entire conversation between both users *(intended behavior)*.
+- Expired splits are cleaned up on feed load, and `Profile.tsx` clears `active_split_id` if the linked split is closed or expired.
 
 ### 5. Real-Time Chat (Inbox)
 
-Powered by Supabase Realtime subscriptions:
+Powered by Supabase Realtime: 1:1 conversations, unread count badges (`useUnread`), inline Accept/Reject for pending split requests, 6-digit UID/email search, and `@` vendor mentions.
 
-- 1:1 conversations between users
-- Automated messages for split join requests
-- Inline Accept/Reject buttons for pending requests
-- Unread count tracking
-- **UID-based user search** (search by 6-digit unique ID)
-- Vendor mention autocomplete with `@`
+**Key file:** [Inbox.tsx](pages/Inbox.tsx)
 
-**Key file:** [Inbox.tsx](file:///c:/Important/Code/Food-Hunt/pages/Inbox.tsx)
+### 6. College Email Verification (`@lpu.in`)
 
----
+Students verify their campus identity with a 6-digit code emailed to their `@lpu.in` address (rejects `+` aliases), earning the `VerifiedBadge`.
+- Private `college_email_verifications` table (migration `008`, `service_role` only).
+- 10-minute code expiry, 1-minute resend cooldown, max 5 sends / 5 tries, max 450 emails/day cap.
+- Controlled by `LPU_VERIFICATION_ON` in [server/switches.js](server/switches.js) (currently `true`).
+- Sent via Gmail SMTP ([server/gmail.js](server/gmail.js)); locally logs to terminal if Gmail env vars are absent and `SHOW_CODES=true`.
 
-### 6. AI Chatbot (FoodieBot)
+**Key files:** [CollegeEmailVerification.tsx](components/CollegeEmailVerification.tsx), [server/collegeEmail.js](server/collegeEmail.js), [server/gmail.js](server/gmail.js)
 
-```mermaid
-flowchart LR
-    A[User types question] --> B[Frontend gathers context]
-    B --> C[POST /api/chat]
-    C --> D[Gemini API with context]
-    D --> E[Response with vendor links]
-```
+### 7. AI Chatbot (FoodieBot)
 
-**Context includes:**
+Frontend gathers vendors, menus, recent reviews (20), and active splits and posts to `/api/chat`.
+- **Local dev ([api/chat.js](api/chat.js))**: calls Route429 proxy via `fetch` (`gemini-3.6-flash`).
+- **Production ([functions/api/chat.js](functions/api/chat.js))**: uses `@google/generative-ai` (`gemini-flash-latest`) with `GEMINI_API_KEY` through Route429 `baseUrl`.
 
-- All vendors with ratings and pricing
-- Menu items per vendor
-- Recent reviews (last 20)
-- Active meal splits
+**Key file:** [Chatbot.tsx](components/Chatbot.tsx)
 
-**Key file:** [Chatbot.tsx](file:///c:/Important/Code/Food-Hunt/components/Chatbot.tsx) + [chat.js](file:///c:/Important/Code/Food-Hunt/api/chat.js)
+### 8. AI Menu Scanning
 
----
+Admins can upload multiple menu photos; each is base64-encoded and posted to `/api/scan-menu` (`gemini-flash-latest`) to extract item name, category, price, and S/M/L variants into `menu_items`.
 
-### 7. AI Menu Scanning
+**Key files:** [AdminVendors.tsx](pages/AdminVendors.tsx), [api/scan-menu.js](api/scan-menu.js), [functions/api/scan-menu.js](functions/api/scan-menu.js)
 
-Admin can upload **multiple** menu images for automatic item extraction:
+### 9. Unique User IDs (UID)
 
-```mermaid
-flowchart LR
-    A[Upload menu images] --> B[Convert each to Base64]
-    B --> C[POST /api/scan-menu per image]
-    C --> D[Gemini Vision API]
-    D --> E[Extract items as JSON]
-    E --> F[Bulk insert to menu_items]
-```
+Each user gets a 6-digit UID on account creation (e.g. `170467`, `293841`), shown on profiles and searchable in Inbox. Generated in [AuthContext.tsx](contexts/AuthContext.tsx).
 
-**Extracts:** Name, category (from section headings), price, size variants (S/M/L/XL)
+### 10. Admin Panel & Push Notifications
 
-**Key files:** [scan-menu.js](file:///c:/Important/Code/Food-Hunt/functions/api/scan-menu.js) + [AdminVendors.tsx](file:///c:/Important/Code/Food-Hunt/pages/AdminVendors.tsx)
-
----
-
-### 8.5. Unique User IDs (UID)
-
-Each user receives a unique 6-digit ID on account creation:
-
-- Generated randomly with collision checking
-- Displayed on user profiles
-- Searchable in Inbox for easy user discovery
-- Format: `170467`, `293841`, etc.
-
-**Key file:** [AuthContext.tsx](file:///c:/Important/Code/Food-Hunt/contexts/AuthContext.tsx) - `generateUniqueUid()`
-
----
-
-### 8. Admin Panel
-
-Three admin pages for platform management:
-
-| Page          | Features                                                                          |
-| ------------- | --------------------------------------------------------------------------------- |
-| **Dashboard** | User stats, vendor count, review metrics, Sync ratings                            |
-| **Vendors**   | Add/edit vendors, manage menus, image upload (drag-and-drop), multi-image AI scan |
-| **Users**     | View users, assign roles, sort by activity, disable accounts                      |
-
-**Sorting options:** Creation date, loyalty points, splits created, reviews, inbox activity
-
----
-
-### 9. Push Notifications
-
-Firebase Cloud Messaging for:
-
-- New chat messages
-- Split join request responses
-- New member signup alerts (to admin)
-
-**Key file:** [usePushNotifications.ts](file:///c:/Important/Code/Food-Hunt/hooks/usePushNotifications.ts) + [send-push.js](file:///c:/Important/Code/Food-Hunt/api/send-push.js)
+- **Admin Panel** ([AdminDashboard.tsx](pages/AdminDashboard.tsx)): 3 tabs (`overview`, `vendors`, `users`) — platform stats, sync ratings, vendor CRUD, live traffic override (2-hour expiry), accepting-orders toggle, menu editor, AI menu scan, user role/disable management.
+- **Push Notifications** ([usePushNotifications.ts](hooks/usePushNotifications.ts), `send-push.js`): FCM registration and delivery for chat messages, split requests, and signup alerts.
 
 ---
 
 ## API Service Layer
 
-The [mockDatabase.ts](file:///c:/Important/Code/Food-Hunt/services/mockDatabase.ts) file (1400+ lines) is the central API layer:
+[services/mockDatabase.ts](services/mockDatabase.ts) (1,585 lines) is the real Supabase API layer returning `GenericResponse<T>` (`{ success, message, data? }`):
 
 ```typescript
 export const api = {
-  users: {
-    getMe(), updateProfile(), getActivity(), search() // UID or email search
-  },
+  users: { getMe(), updateProfile(), getActivity(), search() },
   vendors: {
-    getAll(), getById(), getReviews(), addReview(),
-    getMenuItems(), updateMenuItem(), addMenuItem(),
-    deleteMenuItem(), setRecommendedItem(), deleteReview()
+    getAll(), getById(), getReviews(), addReview(), deleteReview(),
+    getMenuItems(), addMenuItem(), updateMenuItem(), deleteMenuItem(), setRecommendedItem(),
   },
   menus: { getAll() },
   reviews: { getRecent() },
   splits: {
-    getAll(), create(), join(), leave(), getById(),
-    requestJoin(), cancelRequest(), respondToRequest(),
-    getMyRequests(), markComplete()
+    getAll(), getById(), create(), update(), delete(), markAsComplete(),
+    join(), leave(), requestJoin(), cancelRequest(), respondToRequest(), getMyRequests(),
   },
   messages: {
-    getConversations(), getMessages(), send(), markAsRead(),
-    deleteConversation(), clearAllConversations()
+    getInbox(), getConversation(), getChat(), sendMessage(), send(),
+    markAsRead(), getOrCreateConversation(), deleteConversation(), clearAll(),
   },
-  // Admin endpoints...
-}
+  admin: {
+    getStats(), getAllUsers(), toggleUserDisabled(), updateUserRole(),
+    createVendor(), updateVendor(), deleteVendor(),
+    users: { getAll(), create(), update(), delete(), toggleStatus(), rewardPoints() },
+    vendors: { getAll(), create(), update(), delete() },
+  },
+};
 ```
-
-**Key patterns:**
-
-- All methods return `GenericResponse<T>` with `{success, message, data?}`
-- Supabase client handles RLS security
-- Cascading updates (e.g., recalculating vendor stats after menu changes)
-- Dynamic popularity calculation based on ratings + engagement
-- **Input sanitization** via `utils/sanitize.ts` for all user inputs
 
 ---
 
 ## Input Validation & Sanitization
 
-The [sanitize.ts](file:///c:/Important/Code/Food-Hunt/utils/sanitize.ts) module provides:
+Defined in [utils/sanitize.ts](utils/sanitize.ts):
 
-| Function                   | Purpose                     |
-| -------------------------- | --------------------------- |
-| `sanitizeReviewText()`     | Clean review content        |
-| `sanitizeMessageContent()` | Clean chat messages         |
-| `sanitizeDishName()`       | Clean menu item names       |
-| `sanitizeName()`           | Clean user/vendor names     |
-| `sanitizeString()`         | Generic string sanitization |
-
-**Limits enforced:**
-
-- Review text: Max 500 characters
-- Messages: Max 1000 characters
-- Names: Max 100 characters
+| Function | Limit (`INPUT_LIMITS`) | Purpose |
+| --- | --- | --- |
+| `sanitizeName()` | `100` chars | User / generic names |
+| `sanitizeReviewText()` | `1000` chars | Review text |
+| `sanitizeMessageContent()` | `2000` chars | Chat messages |
+| `sanitizeDishName()` | `150` chars | Dish / menu item names |
+| `sanitizeString()` / `sanitizeHtml()` | Helper (`vendorName: 150`, `location: 200`, `timeNote: 100`, `category: 50`, `email: 255`) | Tag / protocol / handler stripping |
+| `isValidEmail()` | — | Basic email regex check |
 
 ---
 
 ## Row Level Security (RLS)
 
-Database security via PostgreSQL RLS policies:
+Reflects [supabase_schema_v2.sql](supabase_schema_v2.sql) plus migrations `005`–`008`:
 
-| Table               | SELECT            | INSERT        | UPDATE        | DELETE    |
-| ------------------- | ----------------- | ------------- | ------------- | --------- |
-| users               | Public            | Own ID        | Own ID        | -         |
-| vendors             | Public            | Admin         | Admin         | Admin     |
-| reviews             | Public            | Authenticated | Own           | Own       |
-| menu_items          | Public            | Admin         | Admin         | Admin     |
-| meal_splits         | Authenticated     | Authenticated | Authenticated | Creator   |
-| conversations       | Participant       | Authenticated | Participant   | -         |
-| messages            | Sender/Receiver   | Sender        | -             | -         |
-| split_join_requests | Requester/Creator | Requester     | Creator       | Requester |
+| Table | SELECT | INSERT | UPDATE | DELETE |
+| --- | --- | --- | --- | --- |
+| `users` | Authenticated | Own ID | Own ID (sensitive cols protected by trigger) | — |
+| `vendors` | Public | Admin | Admin | Admin |
+| `reviews` | Public | Authenticated | — | Own |
+| `menu_items` | Public | Admin | Admin | Admin |
+| `meal_splits` | Authenticated | Authenticated | Creator | Creator |
+| `conversations` | Participant | Authenticated | Participant | Participant |
+| `messages` | Sender / Receiver | Sender | Receiver | Sender / Receiver |
+| `split_join_requests` | Requester / Creator | Requester | Creator | Requester |
+| `split_participants` | Authenticated | Own | Own | Own / Creator |
+| `campus_locations` | Public | — | — | — |
+| `user_addresses` | Own | Own | — | Own |
+| `college_email_verifications` | `service_role` only | `service_role` only | `service_role` only | `service_role` only |
 
 ---
 
@@ -457,37 +485,57 @@ Database security via PostgreSQL RLS policies:
 
 ```typescript
 enum UserRole {
-  STUDENT = "student", // Default role
-  ADMIN = "admin", // Full platform access
-  VENDOR = "vendor", // Vendor dashboard access
+  STUDENT = 'student', // Default
+  ADMIN = 'admin',     // Full platform access
+  VENDOR = 'vendor',   // VendorDashboard.tsx exists but is currently unrouted
 }
 ```
 
 ---
 
-## Key Dependencies
+## Key Dependencies (`package.json`)
 
-| Package                 | Version | Purpose            |
-| ----------------------- | ------- | ------------------ |
-| `react`                 | 19.2.0  | UI framework       |
-| `vite`                  | 6.2.0   | Build tool         |
-| `@supabase/supabase-js` | 2.86.2  | Backend client     |
-| `firebase`              | 12.6.0  | Push notifications |
-| `@google/generative-ai` | 0.24.1  | Gemini AI          |
-| `react-router-dom`      | 7.9.6   | Routing            |
-| `lucide-react`          | 0.554.0 | Icons              |
+| Package | Version Range | Purpose |
+| --- | --- | --- |
+| `react` / `react-dom` | `^19.2.0` | UI framework |
+| `react-router-dom` | `^7.9.6` | Routing (`BrowserRouter`) |
+| `@tanstack/react-query` | `^5.100.5` | Server-state cache & offline-first queries |
+| `@supabase/supabase-js` | `^2.86.2` | Database, auth, realtime, storage |
+| `firebase` / `firebase-admin` | `^12.6.0` / `^13.6.0` | FCM push notifications |
+| `@google/generative-ai` | `^0.24.1` | Gemini API client |
+| `nodemailer` | `^10.6.7` | Gmail SMTP for `@lpu.in` verification |
+| `lucide-react` | `^0.554.0` | Icons |
+| `react-hot-toast` | `^2.6.0` | Toast notifications |
+| `@capacitor/core` / `cli` / `android` | `^8.0.0` | Android hybrid app (`@capacitor/browser` `^8.0.3`) |
+| `vite` / `vite-plugin-pwa` | `^6.2.0` / `^1.2.0` | Build & PWA |
+| `vitest` | `^3.1.0` | Unit testing |
+| `wrangler` | `^3.99.0` | Cloudflare Pages deploy CLI |
+
+> `framer-motion` (`^12.0.0-alpha.2`) and `@google/genai` (`^1.30.0`) remain in `package.json` but are not currently imported in the source.
+
+---
+
+## Environment Variables
+
+Names only — set local values in `.env` (never commit) and production secrets in Cloudflare Pages Dashboard:
+
+- **Client + server:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`
+- **Client (Firebase FCM):** `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_VAPID_KEY`
+- **Server only:** `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`
+- **Dev / build flags:** `SHOW_CODES` (set automatically to `true` in Vite dev middleware), `CAPACITOR_BUILD` (`true` for relative asset paths)
 
 ---
 
 ## Development Commands
 
 ```bash
-npm run dev      # Start Vite dev server
-npm run build    # Production build
-npm run preview  # Preview production build
+npm run dev      # Start Vite dev server (port 3000, host 0.0.0.0)
+npm run build    # Production build → dist/
+npm run preview  # Preview production build locally
+npx vitest run   # Run unit tests
 ```
 
-### Android Development (Capacitor)
+### Android (Capacitor)
 
 ```bash
 npx cap sync android   # Sync web assets to Android
@@ -499,29 +547,26 @@ npx cap run android    # Build and run on device/emulator
 
 ## Deployment
 
-Deployed on **Cloudflare Pages** with:
-
-- Frontend: Static files from `dist/`
-- API routes: Cloudflare Pages Functions in `functions/api/`
-- Environment variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`, `GEMINI_API_KEY`
-- SPA routing via `public/_redirects`
+Deployed on **Cloudflare Pages** (project **`food-hunt`**):
+- Static output: `dist/`
+- API routes: `functions/api/` (routed via `functions/_routes.json`)
+- SPA fallback: `public/_redirects`
+- Deployments are **manual via Wrangler** (GitHub auto-deploy is not connected):
 
 ```bash
-# Deploy via Git (auto-deploy on push)
-git add . && git commit -m "deploy" && git push
-
-# Manual deploy via Wrangler
-npm run build && npx wrangler pages deploy dist --project-name=food-hunt
+npm run build && npx wrangler pages deploy dist --project-name food-hunt --branch master
 ```
+
+*(Note: `package.json`'s `deploy` script still references `foodhunt101` — use `food-hunt`.)*
 
 ---
 
 ## Image Handling
 
-Images (vendor logos, menu photos, profile pictures) use a client-side compression pipeline:
+1. **Compress** — [utils/compressImage.ts](utils/compressImage.ts) resizes and converts images to JPEG via Canvas API (logos: max `400px`, quality `0.8`; menus/profiles: max `1200px`, quality `0.7`).
+2. **Upload** — [utils/uploadImage.ts](utils/uploadImage.ts) uploads to Supabase Storage bucket `images` with timestamped filenames and provides `deleteImage()`.
+3. **UI** — [components/ui/ImageUpload.tsx](components/ui/ImageUpload.tsx) supports drag-and-drop, preview, and multi-file upload.
 
-1. **Compress**: `utils/compressImage.ts` resizes and converts to JPEG via Canvas API
-2. **Upload**: `utils/uploadImage.ts` uploads to Supabase Storage with unique filenames
-3. **UI**: `components/ui/ImageUpload.tsx` provides drag-and-drop with preview and progress
+---
 
-Old images are automatically cleaned up from storage when replaced.
+*Built for LPU by [Building It Live](https://buildingitlive.com) · Food-Hunt support: `foodhunt101lpu@gmail.com` · `@foodhunt.app`*

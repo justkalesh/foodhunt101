@@ -3,467 +3,211 @@
 > **Find Food. Find Friends.**
 > Design system, UI architecture, and visual language for the Food-Hunt campus dining platform.
 
+*Last updated: 2026-12-20*
+
 ---
 
 ## 1. Design Philosophy
 
-Food-Hunt follows a **modern campus aesthetic** — clean, vibrant, and mobile-first. The design prioritizes:
+Food-Hunt uses a custom **"sign-painter's enamel"** visual system defined entirely in [styles/app.css](styles/app.css) (replacing the earlier Tailwind CDN / glassmorphism / Framer Motion layout):
 
-- **Glassmorphism**: Frosted-glass cards and overlays for depth
-- **Micro-animations**: Staggered fade-ins, shimmer loaders, smooth page transitions
-- **Premium feel**: Curated color palette, Google Fonts typography, gradient mesh backgrounds
-- **Accessibility**: Dark/light/system theme support, high-contrast text, responsive layouts
+- **High-contrast colour bands**: Full-bleed flat zones (`orange`, `yellow`, `blue`, `plain`) anchor each area of the app.
+- **Condensed bold display type**: Self-hosted variable `Anek Latin` with tight line height and narrow `font-stretch` (`75%–85%`).
+- **Sharp enamel geometry**: Small radii (`4px` / `6px`), `2px`–`3px` solid borders, no drop-shadow glass cards.
+- **Mobile-first ergonomics**: Fixed bottom `TabBar` on phones, bottom-sheet `Picker` dropdowns, `dvh` sizing for inbox/gates, `safe-area-inset-*` padding, and `prefers-reduced-motion` support.
 
 ---
 
-## 2. Color System
+## 2. Colour System & Tokens
 
-### Brand Colors
+Defined in `:root` and `:root.dark` inside [styles/app.css](styles/app.css):
 
-| Token | Light Mode | Dark Mode | Usage |
-| --- | --- | --- | --- |
-| **Primary (Orange)** | `#f97316` | `#f97316` | CTAs, links, brand accents |
-| **Accent (Sky Blue)** | `#0ea5e9` | `#0ea5e9` | Secondary actions, info states |
-| **Lime** | `rgba(163, 230, 53)` | `rgba(163, 230, 53)` | Background mesh gradient |
-
-### Semantic Colors
-
-| State | Color | Usage |
+### Brand Colours
+| Token | Value | Usage |
 | --- | --- | --- |
-| Success | Green | Review submitted, split joined |
-| Warning | Amber/Yellow | Rate limits, expiring splits |
-| Error | Red | Form validation, failed actions |
-| Info | Blue | Tooltips, help text |
+| `--orange` | `#f97316` | Home, Vendors, About zones; unread dots; highlights |
+| `--blue` | `#16245c` | Profile & Admin zones; primary light ink; menu board; footer |
+| `--yellow` | `#ffcf33` | Splits & Features zones; modal headers; FoodieBot button; selected states |
+| `--white` | `#fff` | Light base and ink on dark/blue zones |
 
-### Theme Colors (Tailwind Extended)
+### Theme Surface Tokens
+| Token | Light (`:root`) | Dark (`:root.dark`) |
+| --- | --- | --- |
+| `--bg` | `#fff` | `#0b1230` |
+| `--fg` | `#16245c` | `#fff` |
+| `--soft` | `#4b578a` | `#b3bce0` |
+| `--line` | `#c9cfe4` | `#34427e` |
+| `--panel` | `#eef1fa` | `#16245c` |
+| `--field` | `#fff` | `#0b1230` |
+| `--bad` | `#b3261e` | `#ff9c92` |
+| `--good` | `#17693b` | `#7fdca5` |
+| `--r` | `4px` | `4px` |
 
-```javascript
-// Configured via Tailwind CDN in index.html
-colors: {
-  primary:  { DEFAULT: '#f97316', light: '#fdba74', dark: '#c2410c' },
-  accent:   { DEFAULT: '#3b82f6', light: '#93c5fd', dark: '#1d4ed8' },
-  surface:  {
-    light:  '#ffffff',
-    dark:   '#0f172a',      // slate-900
-    muted:  '#f1f5f9',      // slate-100
-    'muted-dark': '#1e293b' // slate-800
-  }
-}
-```
-
-### Background Mesh Gradient
-
-The app uses a static GPU-friendly radial gradient mesh (replaces earlier blur-heavy blobs for performance):
-
-```css
-background:
-  radial-gradient(ellipse 80% 50% at 20% 10%, rgba(249, 115, 22, 0.12), transparent 50%),
-  radial-gradient(ellipse 60% 40% at 85% 20%, rgba(14, 165, 233, 0.08), transparent 50%),
-  radial-gradient(ellipse 50% 50% at 10% 60%, rgba(163, 230, 53, 0.08), transparent 50%),
-  radial-gradient(ellipse 70% 40% at 80% 80%, rgba(249, 115, 22, 0.08), transparent 50%);
-```
+### Area Zones (`data-zone` in [App.tsx](App.tsx))
+| Area | Zone | Band Background | Ink |
+| --- | --- | --- | --- |
+| `/`, `/vendors`, `/about` | `orange` | `#f97316` | `#16245c` |
+| `/splits`, `/features` | `yellow` | `#ffcf33` | `#16245c` |
+| `/profile`, `/admin` | `blue` | `#16245c` | `#fff` |
+| All other pages (and signed-out `/inbox` & `/profile`) | `plain` | `--bg` | `--fg` |
 
 ---
 
 ## 3. Typography
 
-- **Font Family**: System defaults via Tailwind (`ui-sans-serif, system-ui, -apple-system, ...`)
-- **Heading Scale**: Tailwind utilities (`text-2xl`, `text-3xl`, `text-4xl`)
-- **Body Text**: `text-base` (16px) for readability
-- **Dark Mode Text**: `text-gray-100` on `bg-slate-950`
-- **Light Mode Text**: `text-gray-900` on `bg-gray-50`
+- **Font**: Self-hosted `Anek Latin` variable woff2 ([styles/fonts/](styles/fonts/)) covering weights `100–800` and stretch `75%–125%`, fallback `system-ui, sans-serif`.
+- **Body**: `500 18px/1.45` (inputs inherit `18px`, preventing iOS auto-zoom on focus).
+- **Scale classes** (`styles/app.css`):
+  - `.giant` — `clamp(72px, 10.5vw, 168px)`, `line-height: .84`, `font-stretch: 75%`
+  - `.big` — `clamp(52px, 7vw, 104px)`, `line-height: .86`, `font-stretch: 75%`
+  - `.mid` — `clamp(34px, 3.6vw, 50px)`, `line-height: .95`, `font-stretch: 78%`
+  - `.small` — `25px`, `line-height: 1.05`, `font-stretch: 85%`
+- **Numeric alignment**: `.num` applies `font-variant-numeric: tabular-nums`.
 
 ---
 
-## 4. Theme System
+## 4. Theme & Motion
 
-Managed by [ThemeContext.tsx](file:///c:/Important/Code/Food-hunt-master/contexts/ThemeContext.tsx):
+- **Theme**: Managed by [ThemeContext.tsx](contexts/ThemeContext.tsx) (`light`, `dark`, `system`), toggling `.dark` on `<html>` and initialized synchronously in [index.html](index.html) before React mounts to avoid flash.
+- **Motion**: Pure CSS transitions and keyframes (`.slide` nav/tab/switch underline, `.sk` pulse skeletons, `.spin` loader, `@keyframes drop` / `rise` for `Picker`). Respects `@media (prefers-reduced-motion: reduce)`. (`framer-motion` is no longer used.)
+- **Zoom**: `html` sets `touch-action: manipulation` (Batch 1) to prevent double-tap zoom while keeping pinch-zoom available *(pending phone test)*.
 
-| Mode | Behavior |
+---
+
+## 5. Responsive Breakpoints
+
+Breakpoints actually defined in [styles/app.css](styles/app.css):
+
+| Query | Key Layout Shifts |
 | --- | --- |
-| **Light** | Clean white/gray surfaces, orange accents |
-| **Dark** | Slate-950 base, glassmorphic cards with opacity |
-| **System** | Follows OS `prefers-color-scheme` media query |
-
-Implementation: Tailwind `darkMode: 'class'` — toggles `.dark` class on `<html>`.
-
-### Theme Transitions
-
-All theme-related properties transition smoothly (200ms ease-out):
-```css
-transition-property: background-color, border-color, color, fill, stroke, box-shadow;
-```
+| `max-width: 1000px` | Single-column vendor/profile columns, 3-column fact tiles, 2-column home picks & footer |
+| `max-width: 760px` | Bottom `TabBar` visible; mobile `body` bottom padding; 2-column stall grid; single-column splits cards; full-height inbox toggling list vs thread; bottom-sheet `Picker`; `foldbtn` hides secondary filters; `.maker` stacks vertically with `aspect-ratio: 1` |
+| `max-width: 420px` | Single-column footer places; keeps `.two` side-by-side (`minmax(0, 1fr) minmax(0, 1fr)`) |
+| `max-width: 359px` / `350px` | Compact studio credit font and 2×2 `.mefacts` grid on profile |
 
 ---
 
-## 5. Animation System
+## 6. Component Inventory
 
-### CSS Keyframes (defined in [index.css](file:///c:/Important/Code/Food-hunt-master/public/index.css))
-
-| Animation | Effect | Usage |
-| --- | --- | --- |
-| `staggerFadeIn` | Translate Y (24px) + opacity | Card entry animations |
-| `shimmer` | Horizontal gradient sweep | Skeleton loading states |
-| `progressFill` | Stroke-dashoffset animation | Circular progress indicators |
-
-### Page Transitions (Framer Motion)
-
-[PageTransition.tsx](file:///c:/Important/Code/Food-hunt-master/components/PageTransition.tsx) wraps every route:
-- **Enter**: Fade in + slide up
-- **Exit**: Fade out
-- **Mode**: `AnimatePresence mode="wait"` — waits for exit before enter
-
-### Interaction Animations
-
-- **Hover effects**: Scale transforms, color shifts on cards and buttons
-- **Loading states**: Shimmer skeletons, spinning loaders
-- **Toast notifications**: Slide-in via `react-hot-toast`
-- **Cookie banner**: Slide-up entry animation
-
----
-
-## 6. Component Design System
-
-### 6.1 UI Component Library (`components/ui/`)
-
-All reusable primitives are in the [ui/](file:///c:/Important/Code/Food-hunt-master/components/ui) directory with a barrel export:
-
-| Component | Description | Key Props |
-| --- | --- | --- |
-| [Button](file:///c:/Important/Code/Food-hunt-master/components/ui/Button.tsx) | Multi-variant button | `variant`, `size`, `isLoading`, `disabled` |
-| [Card](file:///c:/Important/Code/Food-hunt-master/components/ui/Card.tsx) | Container with glassmorphism | `className`, `onClick`, hover effects |
-| [Input](file:///c:/Important/Code/Food-hunt-master/components/ui/Input.tsx) | Form input with icon support | `label`, `error`, `icon`, validation |
-| [Select](file:///c:/Important/Code/Food-hunt-master/components/ui/Select.tsx) | Custom dropdown select | `options`, `value`, `onChange` |
-| [ImageUpload](file:///c:/Important/Code/Food-hunt-master/components/ui/ImageUpload.tsx) | Drag-and-drop with preview | `onImageSelect`, compression, progress |
-| [ConfirmationModal](file:///c:/Important/Code/Food-hunt-master/components/ui/ConfirmationModal.tsx) | Action confirmation dialog | `title`, `message`, `onConfirm`, `onCancel` |
-| [LoadingSpinner](file:///c:/Important/Code/Food-hunt-master/components/ui/LoadingSpinner.tsx) | Animated loading indicator | `size`, `className` |
-
-### 6.2 Layout Components
-
-| Component | Scope | Behavior |
-| --- | --- | --- |
-| [Navbar](file:///c:/Important/Code/Food-hunt-master/components/Navbar.tsx) | Global | Fixed top, responsive, theme toggle, auth-aware nav |
-| [MegaFooter](file:///c:/Important/Code/Food-hunt-master/components/MegaFooter.tsx) | Home only | Rich footer with navigation links, social, branding |
-| [OfflineBanner](file:///c:/Important/Code/Food-hunt-master/components/OfflineBanner.tsx) | Global | Top banner shown when network is unavailable |
-| [ScrollToTop](file:///c:/Important/Code/Food-hunt-master/components/ScrollToTop.tsx) | Global | Resets scroll position on route change |
-| [CookieBanner](file:///c:/Important/Code/Food-hunt-master/components/CookieBanner.tsx) | Global | GDPR cookie consent with dismiss |
-
-### 6.3 Feature Components
-
-| Component | Purpose |
+### Core UI Primitives (`components/ui/`)
+| Component | Role |
 | --- | --- |
-| [Chatbot](file:///c:/Important/Code/Food-hunt-master/components/Chatbot.tsx) | Floating AI assistant widget (FoodieBot) |
-| [CollegeEmailVerification](file:///c:/Important/Code/Food-hunt-master/components/CollegeEmailVerification.tsx) | Student check with a code sent to an @lpu.in email |
-| [LocationSelector](file:///c:/Important/Code/Food-hunt-master/components/LocationSelector.tsx) | Campus location picker with map integration |
+| [Field.tsx](components/ui/Field.tsx) | `Field`, `Area`, and `Choice` accessible labeled inputs |
+| [Picker.tsx](components/ui/Picker.tsx) | Custom dropdown (menu on desktop, bottom sheet on mobile) backed by a hidden `<select>` |
+| [Modal.tsx](components/ui/Modal.tsx) | Focus-trapped portal dialog (`wide`, `corner`, `bare`, `action`, `locked`) |
+| [ConfirmationModal.tsx](components/ui/ConfirmationModal.tsx) | Destructive/confirm dialog wrapper |
+| [ImageUpload.tsx](components/ui/ImageUpload.tsx) | Drag-and-drop upload zone with compression, preview, and multi-upload |
+| [LoadingSpinner.tsx](components/ui/LoadingSpinner.tsx) | `PageLoading` spinner and `RowSkeletons` |
+
+### Layout & Feature Components (`components/`)
+| Component | Scope | Role |
+| --- | --- | --- |
+| [Navbar.tsx](components/Navbar.tsx) | Global | Top bar (`.bar`) with animated `.slide` underline + mobile bottom `TabBar` |
+| [MegaFooter.tsx](components/MegaFooter.tsx) | Home / Inner | Full `MegaFooter` on `/`; `MiniFooter` elsewhere except `/inbox`; includes *"Made by Building It Live"* credit |
+| [Band.tsx](components/Band.tsx) | Pages | Coloured top `.zone` header and `Reading` wrapper for prose pages |
+| [Gate.tsx](components/Gate.tsx) | Auth | Split poster + form layout for `/login`, `/register`, `/complete-profile`, `/reset-password` |
+| [Stall.tsx](components/Stall.tsx) | Home / Vendors | `VendorFace` (wide photo vs painted enamel sign fallback), `Rating`, `busyWord`, `StallCard` |
+| [Chatbot.tsx](components/Chatbot.tsx) | Most pages | Floating FoodieBot FAB + corner modal (hidden on `/inbox` and `/complete-profile`, CSS-hidden on admin/auth/mobile vendor) |
+| [CollegeEmailVerification.tsx](components/CollegeEmailVerification.tsx) | Profile | `@lpu.in` 6-digit email verification flow (mentions Junk / Quarantined emails) |
+| [VerifiedBadge.tsx](components/VerifiedBadge.tsx) | Splits / Profile | Yellow/navy verified LPU student seal SVG |
+| [LocationSelector.tsx](components/LocationSelector.tsx) | Vendors / Splits | Campus / saved address / GPS selector |
+| [InstallAppPopup.tsx](components/InstallAppPopup.tsx) | Global | Native install prompt or iOS/Android/in-app instructions (7-day `localStorage` snooze) |
+| [CookieBanner.tsx](components/CookieBanner.tsx) | Global | Cookie consent banner |
+| [OfflineBanner.tsx](components/OfflineBanner.tsx) | Global | Shown when browser reports offline |
+| [ScrollToTop.tsx](components/ScrollToTop.tsx) | Global | Scrolls window to top on route change |
+| [ConfirmationModal.tsx](components/ConfirmationModal.tsx) | Legacy | Earlier dialog kept alongside `components/ui/ConfirmationModal.tsx` |
 
 ---
 
-## 7. Page Layout Architecture
+## 7. App Shell & Routes
 
-### Provider Tree (Render Order)
-
+### Render Hierarchy
+```text
+QueryClientProvider
+  └── ThemeProvider
+        └── AuthProvider
+              └── BrowserRouter
+                    └── LocationProvider
+                          └── ScrollToTop
+                          └── AppContent
+                                ├── Skip link + OfflineBanner
+                                ├── Navbar
+                                ├── main#main > Suspense > Routes
+                                ├── MegaFooter (/) | MiniFooter (except /inbox)
+                                ├── TabBar (mobile)
+                                ├── Chatbot (except /inbox, /complete-profile)
+                                ├── CookieBanner + InstallAppPopup
+                                └── Toaster (react-hot-toast, bottom-center)
 ```
-ThemeProvider
-  └── AuthProvider
-        └── BrowserRouter
-              └── LocationProvider
-                    └── ScrollToTop
-                    └── AppContent
-                          ├── OfflineBanner (always)
-                          ├── Navbar (always)
-                          ├── AnimatePresence
-                          │     └── PageTransition > [Route Component]
-                          ├── Chatbot (hidden on /inbox, /complete-profile)
-                          ├── MegaFooter (home page only)
-                          └── CookieBanner (always)
-```
 
-### Page Inventory (22 Routes)
-
-#### Public Pages
-| Route | Page | Description |
+### Routes (22 paths across 18 routed page files)
+| Route | Page | Notes |
 | --- | --- | --- |
-| `/` | [Home](file:///c:/Important/Code/Food-hunt-master/pages/Home.tsx) | Landing page with hero, features, vendor highlights |
-| `/login` | [Login](file:///c:/Important/Code/Food-hunt-master/pages/Login.tsx) | Email/password + Google OAuth login |
-| `/register` | [Register](file:///c:/Important/Code/Food-hunt-master/pages/Register.tsx) | Registration with validation |
-| `/reset-password` | [ResetPassword](file:///c:/Important/Code/Food-hunt-master/pages/ResetPassword.tsx) | Password recovery flow |
-| `/terms` | [TermsAndConditions](file:///c:/Important/Code/Food-hunt-master/pages/TermsAndConditions.tsx) | Terms of service |
-| `/privacy` | [PrivacyPolicy](file:///c:/Important/Code/Food-hunt-master/pages/PrivacyPolicy.tsx) | Full privacy policy |
-| `/about` | [AboutUs](file:///c:/Important/Code/Food-hunt-master/pages/AboutUs.tsx) | Developer info + social links |
-| `/team` | [OurTeam](file:///c:/Important/Code/Food-hunt-master/pages/OurTeam.tsx) | Team placeholder |
-| `/careers` | [Careers](file:///c:/Important/Code/Food-hunt-master/pages/Careers.tsx) | Careers placeholder |
-| `/faq` | [FAQ](file:///c:/Important/Code/Food-hunt-master/pages/FAQ.tsx) | Frequently asked questions |
-| `/features` | [Features](file:///c:/Important/Code/Food-hunt-master/pages/Features.tsx) | Platform features showcase |
+| `/` | [Home.tsx](pages/Home.tsx) | Eagerly loaded landing page |
+| `/login`, `/register` | [Login.tsx](pages/Login.tsx), [Register.tsx](pages/Register.tsx) | Email/password + Google OAuth |
+| `/complete-profile`, `/reset-password` | [CompleteProfile.tsx](pages/CompleteProfile.tsx), [ResetPassword.tsx](pages/ResetPassword.tsx) | Post-OAuth setup & password reset |
+| `/vendors`, `/vendors/:id` | [VendorList.tsx](pages/VendorList.tsx), [VendorDetail.tsx](pages/VendorDetail.tsx) | Discovery + stall detail/menu/reviews/photos |
+| `/splits` | [MealSplits.tsx](pages/MealSplits.tsx) | Meal split feed + create/join/cancel |
+| `/inbox` | [Inbox.tsx](pages/Inbox.tsx) | Renders `<Login stay />` in place when signed out |
+| `/profile`, `/profile/:userId` | [Profile.tsx](pages/Profile.tsx) | `/profile` renders `<Login stay />` in place when signed out |
+| `/admin`, `/admin/vendors`, `/admin/users` | [AdminDashboard.tsx](pages/AdminDashboard.tsx) | Single component switched via `tab` prop |
+| `/features`, `/faq`, `/about`, `/team`, `/careers`, `/help`, `/terms`, `/privacy` | Respective files in `pages/` | Info, support, and legal pages |
+| `*` | Redirect | Redirects to `/` |
 
-#### Authenticated Pages
-| Route | Page | Description |
-| --- | --- | --- |
-| `/complete-profile` | [CompleteProfile](file:///c:/Important/Code/Food-hunt-master/pages/CompleteProfile.tsx) | Post-OAuth profile setup |
-| `/vendors` | [VendorList](file:///c:/Important/Code/Food-hunt-master/pages/VendorList.tsx) | Browse/filter/sort vendors |
-| `/vendors/:id` | [VendorDetail](file:///c:/Important/Code/Food-hunt-master/pages/VendorDetail.tsx) | Vendor page + menu + reviews |
-| `/splits` | [MealSplits](file:///c:/Important/Code/Food-hunt-master/pages/MealSplits.tsx) | Meal splitting feed + creation |
-| `/profile` | [Profile](file:///c:/Important/Code/Food-hunt-master/pages/Profile.tsx) | Own profile + activity |
-| `/profile/:userId` | [Profile](file:///c:/Important/Code/Food-hunt-master/pages/Profile.tsx) | View other user's profile |
-| `/inbox` | [Inbox](file:///c:/Important/Code/Food-hunt-master/pages/Inbox.tsx) | Real-time chat system |
-| `/help` | [HelpCenter](file:///c:/Important/Code/Food-hunt-master/pages/HelpCenter.tsx) | Admin chat support |
-
-#### Admin Pages
-| Route | Page | Description |
-| --- | --- | --- |
-| `/admin` | [AdminDashboard](file:///c:/Important/Code/Food-hunt-master/pages/AdminDashboard.tsx) | Platform statistics |
-| `/admin/vendors` | [AdminVendors](file:///c:/Important/Code/Food-hunt-master/pages/AdminVendors.tsx) | Vendor CRUD + menu + AI scan |
-| `/admin/users` | [AdminUsers](file:///c:/Important/Code/Food-hunt-master/pages/AdminUsers.tsx) | User management |
+*Unrouted legacy page:* `pages/VendorDashboard.tsx`.
 
 ---
 
-## 8. Data Flow Architecture
+## 8. Key Page Notes
 
-### 8.1 State Management Strategy
-
-```
-┌───────────────────────────────────────────────────┐
-│                  React Component                   │
-│                                                     │
-│  ┌─────────────┐  ┌──────────────┐  ┌───────────┐ │
-│  │ useAuth()   │  │ useVendors() │  │ useState() │ │
-│  │ (Context)   │  │ (TanStack)   │  │ (Local)    │ │
-│  └──────┬──────┘  └──────┬───────┘  └───────────┘ │
-│         │                │                          │
-└─────────┼────────────────┼──────────────────────────┘
-          │                │
-          ▼                ▼
-  ┌───────────────┐ ┌──────────────┐
-  │ AuthContext    │ │ QueryClient  │
-  │ (user, auth)  │ │ (cache, SW)  │
-  └───────┬───────┘ └──────┬───────┘
-          │                │
-          ▼                ▼
-  ┌────────────────────────────────┐
-  │     mockDatabase.ts (api.*)     │
-  │  GenericResponse<T> pattern     │
-  └───────────────┬────────────────┘
-                  │
-                  ▼
-  ┌────────────────────────────────┐
-  │     Supabase Client            │
-  │  (PostgreSQL + RLS + Realtime) │
-  └────────────────────────────────┘
-```
-
-### 8.2 Server State (TanStack Query)
-
-| Category | Query Hooks | Mutation Hooks |
-| --- | --- | --- |
-| **Vendors** | `useVendors()`, `useVendor(id)`, `useVendorReviews(id)`, `useMenuItems(id)` | `useAddReview()` |
-| **Splits** | `useSplits()`, `useMyRequests()` | `useCreateSplit()`, `useRequestJoin()` |
-| **Profile** | `useProfile()`, `useActivity()` | `useUpdateProfile()` |
-| **Admin** | `useAdminStats()` | — |
-
-**Query Client Configuration** ([queryClient.ts](file:///c:/Important/Code/Food-hunt-master/hooks/queryClient.ts)):
-- Stale time: 5 minutes
-- Cache lifetime (GC): 30 minutes
-- Retry: 1 attempt
-- Network mode: `offlineFirst`
-- Refetch on window focus: enabled
-
-### 8.3 Context State
-
-| Context | State | Scope |
-| --- | --- | --- |
-| [AuthContext](file:///c:/Important/Code/Food-hunt-master/contexts/AuthContext.tsx) | `user`, `isAuthenticated`, `isLoading`, `needsCompletion` | Global |
-| [ThemeContext](file:///c:/Important/Code/Food-hunt-master/contexts/ThemeContext.tsx) | `theme` (light/dark/system) | Global |
-| [LocationContext](file:///c:/Important/Code/Food-hunt-master/contexts/LocationContext.tsx) | `selectedLocation`, campus locations | Global |
+- **Vendors (`VendorList.tsx`)**: Text search (name, cuisine, origin, dishes), max meal price filter, campus place chips, origin filters, hidden gems toggle, collapsible secondary filters on mobile, sort options (`Our picks`, `Nearest to me`, `Cheapest meal`, `Priciest meal`, `Best rated`, `Lowest rated`, `Least busy`). *Queued:* fuzzy + ghost search (Batch 2).
+- **Vendor detail (`VendorDetail.tsx`)**: Wide signboard face (or `.paint` fallback), action chips (`Phone`, `Maps`, `Photos (N)`, `Share`), fact tiles, Menu/Reviews animated `.switch`, multi-column navy menu board with checkbox plate builder and sticky yellow split bar, review star selector modal, menu photo modal. *Known mobile issue under review (Batch 2):* vendor photo album modal (`loading="lazy"` inside scrollable grid modal, missing `height: auto` / `onError` fallback, `.shop .acts` horizontal scroll clipping).
+- **Splits (`MealSplits.tsx`)**: Split cards with `.seats` visual blocks, `Start a split` modal with `.two` aligned grid (`align-items: end; minmax(0, 1fr)`) and fixed `date`/`time` inputs (`-webkit-appearance: none; height: 50px; min-width: 0; max-width: 100%`).
+- **About (`AboutUs.tsx`)**: Orange hero, 3 stat `.sign` tiles, navy `.maker` section with founder photo (`public/developer.jpg`, now `400x400`), Building It Live link + email, and 4 contact links (`LinkedIn`, `GitHub`, `@kalash.who`, `justkalesh@gmail.com`). *Visual review note:* `.maker img` in `styles/app.css` still has `aspect-ratio: 4/5` (desktop; `1` on mobile) and `filter: brightness(1.5) contrast(1.05)` from the previous portrait.
 
 ---
 
-## 9. Core Feature UI Designs
+## 9. Input Limits & Sanitization ([utils/sanitize.ts](utils/sanitize.ts))
 
-### 9.1 Vendor Discovery ([VendorList](file:///c:/Important/Code/Food-hunt-master/pages/VendorList.tsx))
-
-- **Filter Bar**: Origin tags (North/South/West/Chinese/Indo-Chinese), rush level indicators
-- **Sort Options**: Rating, price, popularity
-- **Vendor Cards**: Logo, name, cuisine tag, rating stars, price range, rush level badge
-- **Search**: Real-time text search across vendor names
-
-### 9.2 Vendor Detail ([VendorDetail](file:///c:/Important/Code/Food-hunt-master/pages/VendorDetail.tsx))
-
-- **Hero Section**: Vendor logo, name, location, cuisine, contact
-- **Dynamic Menu**: Category sections, size variants (S/M/L/XL pricing), recommended badge
-- **Menu Images**: Carousel of uploaded menu photos
-- **Reviews Section**: Star rating input (1-5), text review, existing reviews list
-- **Map Link**: Google Maps integration via `maps_url`
-
-### 9.3 Meal Splits ([MealSplits](file:///c:/Important/Code/Food-hunt-master/pages/MealSplits.tsx))
-
-- **Split Feed**: Active splits with vendor, dish, price/person, time, participants
-- **Create Form**: Vendor selector, dish name, total price, people needed, time picker
-- **Join Flow**: Request → automated message → creator accepts/declines → chat created
-- **Business Rules UI**: Rate-limit warnings, time conflict alerts, expiry labels
-
-### 9.4 Inbox/Chat ([Inbox](file:///c:/Important/Code/Food-hunt-master/pages/Inbox.tsx))
-
-- **Conversation List**: Avatars, last message preview, unread badges, timestamps
-- **Chat View**: Message bubbles (sent/received), inline Accept/Reject for split requests
-- **User Search**: Search by 6-digit UID
-- **Vendor Mention**: `@` autocomplete for vendor names in messages
-- **Realtime**: Supabase Realtime subscriptions for live updates
-
-### 9.5 AI Chatbot ([Chatbot](file:///c:/Important/Code/Food-hunt-master/components/Chatbot.tsx))
-
-- **Floating Widget**: Bottom-right FAB with chat icon
-- **Chat Interface**: Expandable panel with message history
-- **Context-Aware**: Sends vendor data, menus, reviews, active splits to Gemini
-- **Smart Responses**: Vendor recommendations with clickable links
-
-### 9.6 Admin Panel
-
-Three dedicated admin pages:
-
-| Page | Key UI Elements |
+| Field Key (`INPUT_LIMITS`) | Max Length |
 | --- | --- |
-| [AdminDashboard](file:///c:/Important/Code/Food-hunt-master/pages/AdminDashboard.tsx) | Stat cards (users, vendors, reviews), sync ratings button |
-| [AdminVendors](file:///c:/Important/Code/Food-hunt-master/pages/AdminVendors.tsx) | Vendor form (add/edit), drag-drop image upload, menu editor, AI scan button |
-| [AdminUsers](file:///c:/Important/Code/Food-hunt-master/pages/AdminUsers.tsx) | User table, role dropdown, disable toggle, multi-column sort |
+| `name` | 100 |
+| `email` | 255 |
+| `reviewText` | 1000 |
+| `messageContent` | 2000 |
+| `dishName` | 150 |
+| `vendorName` | 150 |
+| `location` | 200 |
+| `timeNote` | 100 |
+| `category` | 50 |
 
 ---
 
-## 10. Image Handling Pipeline
+## 10. Image Pipeline, PWA & SEO
 
-```
-┌──────────────┐    ┌─────────────────┐    ┌──────────────────┐
-│ User selects  │───▶│ compressImage() │───▶│  uploadImage()   │
-│ file / drops  │    │ Canvas API      │    │  Supabase Storage│
-│ into dropzone │    │ → JPEG resize   │    │  → public URL    │
-└──────────────┘    └─────────────────┘    └──────────────────┘
-```
-
-- [compressImage.ts](file:///c:/Important/Code/Food-hunt-master/utils/compressImage.ts): Canvas API resize + JPEG conversion
-- [uploadImage.ts](file:///c:/Important/Code/Food-hunt-master/utils/uploadImage.ts): Supabase Storage upload with unique filenames + old image cleanup
-- [ImageUpload.tsx](file:///c:/Important/Code/Food-hunt-master/components/ui/ImageUpload.tsx): Drag-and-drop zone with preview, progress bar, file type validation
+- **Images**: `ImageUpload.tsx` → `compressImage.ts` (Canvas API JPEG) → `uploadImage.ts` (Supabase Storage bucket `images`; logos max `400px` q`0.8`, menus/profiles max `1200px` q`0.7`).
+- **PWA**: `vite-plugin-pwa` (`registerType: 'autoUpdate'`, `skipWaiting`, `clientsClaim`, precaches `js,css,html,woff2`, imports Firebase Messaging compat v9 scripts). Standalone manifest (`#f97316`), `InstallAppPopup` snoozed 7 days in `localStorage`.
+- **SEO**: Meta tags, Open Graph, Twitter Card, `WebSite` + `Organization` JSON-LD in [index.html](index.html) (`sameAs` uses `@foodhunt.app`, `contactPoint` `foodhunt101lpu@gmail.com`), dynamic per-route tags via [usePageMeta.ts](hooks/usePageMeta.ts), `VendorDetail` injects `Restaurant` JSON-LD, SPA fallback via `public/_redirects`.
 
 ---
 
-## 11. Input Validation & Sanitization
+## 11. Security & RLS Summary
 
-All user inputs are sanitized via [sanitize.ts](file:///c:/Important/Code/Food-hunt-master/utils/sanitize.ts) before database operations:
-
-| Function | Max Length | Applied To |
-| --- | --- | --- |
-| `sanitizeReviewText()` | 500 chars | Review submissions |
-| `sanitizeMessageContent()` | 1000 chars | Chat messages |
-| `sanitizeDishName()` | — | Menu item names |
-| `sanitizeName()` | 100 chars | User/vendor names |
-| `sanitizeString()` | — | Generic text inputs |
-
----
-
-## 12. PWA & Mobile Design
-
-### Progressive Web App
-
-- **Service Worker**: Auto-update via `vite-plugin-pwa` with `skipWaiting` + `clientsClaim`
-- **Manifest**: Standalone display, orange theme (`#f97316`), app icons (192px, 512px)
-- **Caching**: Google Fonts cached (CacheFirst, 1-year TTL), Firebase messaging scripts imported
-- **Preloader**: HTML-based preloader with fade-out transition when React hydrates
-
-### Install Prompt
-- **Trigger**: Auto-shows globally on page load (`App.tsx`) if not installed.
-- **Dismissal**: `sessionStorage` (shows once per session if dismissed).
-- **UI**: Centered glassmorphism modal on desktop, bottom sheet on mobile (`InstallAppPopup.tsx`). Includes a native install button for supported browsers, and fallback "Add to Home Screen" instructions for iOS Safari.
-
-### Android (Capacitor)
-
-- **App ID**: `com.foodhunt.app`
-- **Scheme**: HTTPS (via `androidScheme: 'https'`)
-- **Mixed Content**: Allowed for development
-- **Debug**: `webContentsDebuggingEnabled: true`
-- **Build**: Set `CAPACITOR_BUILD=true` env to use relative paths (`base: ''`)
-
----
-
-## 13. SEO Implementation
-
-Implemented in [index.html](file:///c:/Important/Code/Food-hunt-master/index.html):
-
-- **Meta Tags**: Title, description, theme-color, viewport, Open Graph, Twitter Card
-- **Structured Data (JSON-LD)**: WebSite schema (with SearchAction), Organization schema
-- **SEO Files**: `robots.txt`, `sitemap.xml` in `public/`
-- **Dynamic Titles**: [usePageMeta](file:///c:/Important/Code/Food-hunt-master/hooks/usePageMeta.ts) hook updates `<title>` per route
-- **SPA Routing**: `_redirects` file for Cloudflare Pages, Firebase hosting rewrites
-
----
-
-## 14. Responsive Breakpoints
-
-Following Tailwind CSS default breakpoints:
-
-| Breakpoint | Min Width | Target |
-| --- | --- | --- |
-| `sm` | 640px | Large phones |
-| `md` | 768px | Tablets |
-| `lg` | 1024px | Small laptops |
-| `xl` | 1280px | Desktops |
-| `2xl` | 1536px | Large screens |
-
-**Mobile-first approach**: Base styles target mobile, breakpoints add desktop enhancements.
-
----
-
-## 15. Security Design
-
-### Row-Level Security (Supabase RLS)
+From [supabase_schema_v2.sql](supabase_schema_v2.sql) + migrations `005`–`008`:
 
 | Table | SELECT | INSERT | UPDATE | DELETE |
 | --- | --- | --- | --- | --- |
-| `users` | Public | Own ID | Own ID | — |
+| `users` | Authenticated | Own ID | Own ID (sensitive cols reverted by trigger) | — |
 | `vendors` | Public | Admin | Admin | Admin |
-| `reviews` | Public | Authenticated | Own | Own + Admin |
+| `reviews` | Public | Authenticated | — | Own |
 | `menu_items` | Public | Admin | Admin | Admin |
-| `meal_splits` | Authenticated | Authenticated | Authenticated | Creator |
-| `conversations` | Participant | Authenticated | Participant | — |
-| `messages` | Sender/Receiver | Sender | — | — |
-| `split_join_requests` | Requester/Creator | Requester | Creator | Requester |
-| `split_participants` | Authenticated | Authenticated | — | Own |
+| `meal_splits` | Authenticated | Authenticated | Creator | Creator |
+| `conversations` | Participant | Authenticated | Participant | Participant |
+| `messages` | Sender / Receiver | Sender | Receiver | Sender / Receiver |
+| `split_join_requests` | Requester / Creator | Requester | Creator | Requester |
+| `split_participants` | Authenticated | Own | Own | Own / Creator |
+| `campus_locations` (`005`) | Public | — | — | — |
+| `user_addresses` (`005`) | Own | Own | — | Own |
+| `college_email_verifications` (`008`) | `service_role` only | `service_role` only | `service_role` only | `service_role` only |
 
-### Firestore Rules (Legacy)
-
-Parallel Firestore rules in [firestore.rules](file:///c:/Important/Code/Food-hunt-master/firestore.rules) with helper functions:
-- `isAuthenticated()`, `isOwner(userId)`, `isAdmin()` (role check from users doc)
-
-### Client-Side Security
-
-- Input sanitization on all user-submitted content
-- `VITE_` prefix for client-safe env vars only
-- Service role keys restricted to server-side API routes
-
----
-
-## 16. Design Tokens Summary
-
-```css
-/* Core Brand */
---color-primary:        #f97316;  /* Orange-500 */
---color-primary-light:  #fdba74;  /* Orange-300 */
---color-primary-dark:   #c2410c;  /* Orange-700 */
-
-/* Surfaces */
---surface-light:        #ffffff;
---surface-dark:         #0f172a;  /* Slate-950 */
---surface-muted:        #f1f5f9;  /* Slate-100 */
---surface-muted-dark:   #1e293b;  /* Slate-800 */
-
-/* Text */
---text-light:           #111827;  /* Gray-900 */
---text-dark:            #f3f4f6;  /* Gray-100 */
-
-/* Transitions */
---theme-transition:     200ms ease-out;
-
-/* Animations */
---stagger-delay:        0.05s per item;
---page-transition:      framer-motion (fade + slide);
-```
-
----
-
-*Last updated: June 30, 2026*
+*See [CONTEXT.md](CONTEXT.md) for queued security hardening (Batch 3: headers, API auth/rate limits, injection audit, CORS, JWT checks).*

@@ -10,7 +10,7 @@ const CONTACT = [
   { name: 'LinkedIn', handle: 'justkalesh', href: 'https://www.linkedin.com/in/justkalesh/', Icon: Linkedin },
   { name: 'GitHub', handle: 'justkalesh', href: 'https://github.com/justkalesh', Icon: Github },
   { name: 'Instagram', handle: '@kalash.who', href: 'https://www.instagram.com/kalash.who/', Icon: Instagram },
-  { name: 'Email', handle: 'parth.ie.kalash@gmail.com', href: 'mailto:parth.ie.kalash@gmail.com', Icon: Mail },
+  { name: 'Email', handle: 'justkalesh@gmail.com', href: 'mailto:justkalesh@gmail.com', Icon: Mail },
 ];
 
 const AboutUs: React.FC = () => {
@@ -51,10 +51,10 @@ const AboutUs: React.FC = () => {
 
       <section className="maker" aria-labelledby="maker">
         <div className="pad">
-          <div className="shotframe"><img src="/developer.jpg" alt="Kalash Mani Tripathi" width={576} height={1024} loading="lazy" /></div>
+          <div className="shotframe"><img src="/developer.jpg" alt="Kalash Mani Tripathi" width={400} height={400} loading="lazy" /></div>
           <div>
             <h2 className="big" id="maker">Kalash Mani Tripathi</h2>
-            <p className="role">Founder, <a href="https://buildingitlive.com" target="_blank" rel="noopener noreferrer">Building It Live</a></p>
+            <p className="role">Founder, <a href="https://buildingitlive.com" target="_blank" rel="noopener noreferrer">Building It Live</a> (<a href="mailto:buildingitlive@gmail.com">buildingitlive@gmail.com</a>)</p>
             <p>I’m a Computer Science undergraduate and full stack developer. Finding good food on campus was a struggle, and so was finding someone to share it with, so I built Food-Hunt to fix both.</p>
             <p>I’m always learning and trying new things. Come say hello.</p>
             <ul className="reach">

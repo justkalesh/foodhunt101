@@ -100,7 +100,7 @@ const CollegeEmailVerification: React.FC<Props> = ({ inline, onVerified, onClose
 
       {step === 'code' && (
         <form onSubmit={e => { e.preventDefault(); check(); }}>
-          {printed ? <p className="error">No email was sent, because Gmail isn’t set up on this computer. Add GMAIL_USER and GMAIL_APP_PASSWORD to the .env file. The code is in the dev server’s terminal.</p> : <p>We sent a 6-digit code to <b style={{ overflowWrap: 'anywhere' }}>{address}</b>. It works for 10 minutes. If you can’t find it, look in Junk.</p>}
+          {printed ? <p className="error">No email was sent, because Gmail isn’t set up on this computer. Add GMAIL_USER and GMAIL_APP_PASSWORD to the .env file. The code is in the dev server’s terminal.</p> : <p>We sent a 6-digit code to <b style={{ overflowWrap: 'anywhere' }}>{address}</b>. It works for 10 minutes. If you can’t find it, check your Junk or Quarantined emails.</p>}
           <div className="codebox" ref={codeBox}>
             <Field label="Code" inputMode="numeric" autoComplete="one-time-code" required placeholder="000000" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
           </div>

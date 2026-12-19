@@ -3,134 +3,141 @@
 > **Find Food. Find Friends.**
 > Campus food discovery and social dining platform built for LPU (Lovely Professional University) students.
 
+*Last updated: 2026-12-20*
+
 ---
 
 ## Project Overview
 
-Food-Hunt is a full-stack web application (with Android hybrid support via Capacitor) that helps university students discover campus food vendors, share meals through a splitting system, chat in real-time, and get AI-powered food recommendations. The platform is production-ready and deployed on Cloudflare Pages at `https://food-hunt.app`.
+Food-Hunt is a full-stack web application (with Android hybrid support via Capacitor) that helps LPU students discover campus food vendors, share meals through a splitting system, chat in real time, verify their `@lpu.in` student status, and get AI-powered food recommendations. It is deployed on Cloudflare Pages at `https://food-hunt.app` (project name `food-hunt`; manual Wrangler deploys — GitHub auto-deploy is not connected).
 
-**Current Status:** Production Ready (all 4 code review phases complete — see [CODE_REVIEW_STATUS.md](file:///c:/Important/Code/Food-hunt-master/CODE_REVIEW_STATUS.md))
+**Current Status:** Live on `https://food-hunt.app`. `CODE_REVIEW_STATUS.md` has been removed (obsolete checklist from the pre-redesign era). Current local branch (`master`, on top of `52fc841`) contains **uncommitted Batch 1 fixes and founder photo replacement** (see [Recent Changes & Current State](#recent-changes--current-state)).
 
 ---
 
 ## Tech Stack
 
-| Layer                  | Technology                          | Purpose                                  |
-| ---------------------- | ----------------------------------- | ---------------------------------------- |
-| **Frontend**           | React 19 + TypeScript               | UI framework with hooks                  |
-| **Build Tool**         | Vite 6                               | Fast HMR dev server + production builds  |
-| **Routing**            | React Router DOM 7                   | Client-side SPA routing                  |
-| **State/Cache**        | TanStack Query v5                    | Server-state caching + offline-first     |
-| **Animations**         | Framer Motion 12                     | Page transitions + micro-animations      |
-| **Backend (BaaS)**     | Supabase (PostgreSQL + Auth + Realtime + Storage) | Primary database, auth, realtime subscriptions, file storage |
-| **AI/ML**              | Google Gemini API (`@google/generative-ai` + `@google/genai`) | AI chatbot + Menu OCR scanning           |
-| **Push Notifications** | Firebase Cloud Messaging + Firebase Admin | Real-time push notifications             |
-| **Image Handling**     | Canvas API + Supabase Storage        | Client-side compression + upload         |
-| **Icons**              | Lucide React                         | Icon library                             |
-| **Toasts**             | react-hot-toast                      | User feedback notifications              |
-| **Mobile**             | Capacitor 8 (Android)                | Hybrid Android app wrapper               |
-| **PWA**                | vite-plugin-pwa                      | Service worker, manifest, offline support|
-| **Deployment**         | Cloudflare Pages + Wrangler          | Static hosting + serverless functions    |
-| **Testing**            | Vitest                               | Unit testing framework                   |
-| **Styling**            | Tailwind CSS (CDN) + Custom CSS      | Utility-first styling + design system    |
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| **Frontend** | React 19 + TypeScript (`~5.8.2`) | UI framework with hooks |
+| **Build Tool** | Vite 6 (`vite-plugin-pwa`) | HMR dev server, production build, service worker & manifest |
+| **Routing** | React Router DOM 7 (`BrowserRouter`) | Client-side SPA routing with lazy-loaded pages |
+| **Styling** | Custom CSS ([styles/app.css](styles/app.css)) | "Sign-painter's enamel" theme + self-hosted `Anek Latin` woff2 |
+| **State / Cache** | TanStack Query v5 | Server-state caching + `offlineFirst` network mode |
+| **Backend (BaaS)** | Supabase (PostgreSQL + Auth + Realtime + Storage) | Primary database, RLS, auth, realtime subscriptions, image bucket (`images`) |
+| **Email (OTP)** | Nodemailer (`smtp.gmail.com:465`) | `@lpu.in` verification codes via Gmail app password |
+| **AI / ML** | Google Gemini API (`@google/generative-ai` + Route429 worker) | FoodieBot chatbot + menu OCR scanning |
+| **Push Notifications** | Firebase Cloud Messaging + Firebase Admin | Web/mobile push notifications (legacy Firestore/Data Connect configs unused) |
+| **Image Handling** | Canvas API + Supabase Storage | Client-side JPEG resize/compression + upload |
+| **Icons & Toasts** | Lucide React + `react-hot-toast` | UI icons and bottom toast notifications |
+| **Mobile** | Capacitor 8 (Android) | Hybrid Android app wrapper (`com.foodhunt.app`) |
+| **Deployment** | Cloudflare Pages + Wrangler | Static hosting (`dist/`) + Pages Functions (`functions/api/`) |
+| **Testing** | Vitest | Unit tests (`tests/*.test.ts`) |
+
+> **Note:** `framer-motion` and `@google/genai` remain in `package.json` but are not imported anywhere in the active source code.
 
 ---
 
 ## Project Structure
 
-```
-Food-Hunt/
-├── api/                        # Local dev serverless API handlers
-│   ├── chat.js                 # AI chatbot endpoint (Gemini)
-│   ├── scan-menu.js            # Menu image OCR (Gemini Vision)
-│   └── send-push.js            # Push notification sender (FCM)
-│
-├── functions/                  # Cloudflare Pages Functions (production)
-│   ├── _routes.json            # CF Pages routing config
+```text
+Food-hunt-master/
+├── api/                         # Local dev serverless handlers (Vite middleware)
+│   ├── chat.js                  # FoodieBot endpoint (Route429 fetch, gemini-3.6-flash)
+│   ├── scan-menu.js             # Menu image OCR (Gemini Vision, gemini-flash-latest)
+│   └── send-push.js             # Push notification sender (FCM via firebase-admin)
+├── functions/                   # Cloudflare Pages Functions (production)
+│   ├── _routes.json             # CF Pages routing config (/api/*)
 │   └── api/
-│       ├── chat.js             # Production chatbot endpoint
-│       ├── scan-menu.js        # Production menu OCR endpoint
-│       └── send-push.js        # Production push notification endpoint
-│
-├── components/                 # React components
-│   ├── CollegeEmailVerification.tsx # @lpu.in email code check (server part: server/collegeEmail.js)
-│   ├── Chatbot.tsx             # AI FoodieBot widget
-│   ├── ConfirmationModal.tsx   # Generic confirmation dialog
-│   ├── CookieBanner.tsx        # GDPR cookie consent banner
-│   ├── LocationSelector.tsx    # Campus location picker
-│   ├── MegaFooter.tsx          # Rich footer (home page only)
-│   ├── Navbar.tsx              # Top navigation bar
-│   ├── OfflineBanner.tsx       # Offline status indicator
-│   ├── PageTransition.tsx      # Framer-motion page wrapper
-│   ├── ScrollToTop.tsx         # Route-change scroll reset
-│   └── ui/                     # Reusable UI component library
-│       ├── Button.tsx          # Styled button variants
-│       ├── Card.tsx            # Card container
-│       ├── ConfirmationModal.tsx # Advanced confirmation modal
-│       ├── ImageUpload.tsx     # Drag-and-drop image upload + compression
-│       ├── Input.tsx           # Form input with validation
-│       ├── LoadingSpinner.tsx  # Loading indicator
-│       ├── Select.tsx          # Custom select dropdown
-│       └── index.ts            # Barrel export
-│
-├── contexts/                   # React context providers
-│   ├── AuthContext.tsx         # Auth state, login/signup/OAuth, UID generation
-│   ├── LocationContext.tsx     # User location state + campus locations
-│   └── ThemeContext.tsx        # Dark/light/system theme toggle
-│
-├── hooks/                      # Custom React hooks
-│   ├── queryClient.ts         # TanStack Query client configuration
-│   ├── useAdmin.ts            # Admin role check hook
-│   ├── usePageMeta.ts         # Dynamic page title/meta management
-│   ├── useProfile.ts          # User profile query + mutation hooks
-│   ├── usePushNotifications.ts # FCM token registration + notification handling
-│   ├── useSplits.ts           # Meal splits query + mutation hooks
-│   ├── useUserLocation.ts    # Geolocation + address management hook
-│   ├── useVendorRealtime.ts   # Supabase realtime vendor subscriptions
-│   └── useVendors.ts          # Vendor list/detail query hooks
-│
-├── pages/                      # Page-level components (22 pages)
-│   ├── AboutUs.tsx             # Developer info + social links
-│   ├── AdminDashboard.tsx      # Admin statistics overview
-│   ├── AdminUsers.tsx          # User management (roles, disable, sort)
-│   ├── AdminVendors.tsx        # Vendor CRUD + menu management + AI scan
-│   ├── Careers.tsx             # Careers placeholder page
-│   ├── CompleteProfile.tsx     # Post-OAuth profile completion
-│   ├── FAQ.tsx                 # Frequently asked questions
-│   ├── Features.tsx            # Platform features showcase
-│   ├── HelpCenter.tsx          # Direct admin chat support
-│   ├── Home.tsx                # Landing page
-│   ├── Inbox.tsx               # Real-time chat system
-│   ├── Login.tsx               # Email/password + Google OAuth login
-│   ├── MealSplits.tsx          # Meal splitting feed + creation
-│   ├── OurTeam.tsx             # Team placeholder page
-│   ├── PrivacyPolicy.tsx       # Full privacy policy
-│   ├── Profile.tsx             # User profile + activity stats
-│   ├── Register.tsx            # Registration with validation
-│   ├── ResetPassword.tsx       # Password reset flow
-│   ├── TermsAndConditions.tsx  # Terms of service
-│   ├── VendorDashboard.tsx     # Vendor-role dashboard
-│   ├── VendorDetail.tsx        # Vendor page + menu + reviews
-│   └── VendorList.tsx          # Browse/filter/sort vendors
-│
-├── services/                   # Backend service layer
-│   ├── firebase.ts             # Firebase app/auth/messaging init
-│   ├── geminiService.ts        # Gemini AI client wrapper
-│   ├── mockDatabase.ts         # Central API layer (64KB, 1400+ lines)
-│   ├── seeder.ts               # Database seed data
-│   └── supabase.ts             # Supabase client initialization
-│
-├── utils/                      # Utility modules
-│   ├── compressImage.ts        # Canvas API image compression (JPEG)
-│   ├── location.ts             # Geolocation + distance calculations
-│   ├── sanitize.ts             # Input validation & sanitization
-│   ├── uploadImage.ts          # Supabase Storage upload helper
-│   └── vendorStatus.ts         # Vendor traffic/status utilities
-│
-├── tests/                      # Test files
-│   └── split_limit.test.ts     # Meal split rate-limit tests
-│
-├── migrations/                 # SQL migration files (9 migrations)
+│       ├── chat.js              # Production chatbot endpoint (@google/generative-ai)
+│       ├── scan-menu.js         # Production menu OCR endpoint
+│       ├── send-push.js         # Production push notification sender
+│       └── college-email/
+│           ├── send.js          # POST /api/college-email/send (uses server/gmail.js)
+│           └── verify.js        # POST /api/college-email/verify
+├── server/                      # Shared server-side modules (dev + CF Pages)
+│   ├── collegeEmail.js          # @lpu.in OTP logic, HMAC hashing, rate & daily caps
+│   ├── gmail.js                 # Nodemailer Gmail SMTP sender
+│   └── switches.js              # Shared feature flags (LPU_VERIFICATION_ON)
+├── components/
+│   ├── Band.tsx                 # Coloured top band + Reading layout wrapper
+│   ├── Chatbot.tsx              # Floating FoodieBot widget
+│   ├── CollegeEmailVerification.tsx # @lpu.in email verification UI
+│   ├── ConfirmationModal.tsx    # Legacy confirmation dialog
+│   ├── CookieBanner.tsx         # Cookie consent banner
+│   ├── Gate.tsx                 # Split layout for auth pages
+│   ├── InstallAppPopup.tsx      # PWA install modal (7-day localStorage snooze)
+│   ├── LocationSelector.tsx     # Campus / custom saved location picker
+│   ├── MegaFooter.tsx           # Full footer (Home) + MiniFooter (other pages)
+│   ├── Navbar.tsx               # Top bar + mobile bottom TabBar
+│   ├── OfflineBanner.tsx        # Offline status bar
+│   ├── ScrollToTop.tsx          # Route-change scroll reset
+│   ├── Stall.tsx                # VendorFace, Rating, busyWord, StallCard
+│   ├── VerifiedBadge.tsx        # Verified LPU student badge icon
+│   └── ui/
+│       ├── ConfirmationModal.tsx
+│       ├── Field.tsx            # Field, Area, Choice form controls
+│       ├── ImageUpload.tsx      # Drag-and-drop upload with compression & preview
+│       ├── LoadingSpinner.tsx   # PageLoading & RowSkeletons
+│       ├── Modal.tsx            # Focus-trapped portal dialog
+│       └── Picker.tsx           # Custom dropdown (bottom sheet on mobile)
+├── contexts/
+│   ├── AuthContext.tsx          # Auth state, login/signup/OAuth, 6-digit UID gen
+│   ├── LocationContext.tsx      # Selected campus/custom location + GPS
+│   └── ThemeContext.tsx         # Light / dark / system theme class on <html>
+├── hooks/
+│   ├── queryClient.ts           # TanStack Query config (offlineFirst)
+│   ├── useAdmin.ts              # useAdminStats
+│   ├── useInstallPrompt.ts      # beforeinstallprompt + iOS/Android/in-app detect
+│   ├── usePageMeta.ts           # Per-route title, meta description, canonical, OG
+│   ├── useProfile.ts            # useProfile, useActivity, useUpdateProfile
+│   ├── usePushNotifications.ts  # FCM registration & foreground messages
+│   ├── useSplits.ts             # useSplits, useMyRequests, useRequestJoin, useCreateSplit
+│   ├── useUnread.ts             # Realtime unread message count badge
+│   ├── useUserLocation.ts       # Geolocation + saved addresses
+│   ├── useVendorRealtime.ts     # Realtime vendor status updates
+│   └── useVendors.ts            # useVendors, useVendor, useVendorReviews, useMenuItems, useDishNames, useAddReview
+├── pages/                       # 22 page files (18 routed in App.tsx)
+│   ├── AboutUs.tsx              # Founder bio (Kalash Mani Tripathi) + Building It Live
+│   ├── AdminDashboard.tsx       # Admin overview + tabs (vendors, users)
+│   ├── AdminUsers.tsx           # User management tab
+│   ├── AdminVendors.tsx         # Vendor CRUD, menu editor, AI menu scan tab
+│   ├── Careers.tsx              # Placeholder page
+│   ├── CompleteProfile.tsx      # Post-OAuth profile setup
+│   ├── FAQ.tsx                  # Frequently asked questions
+│   ├── Features.tsx             # Platform features showcase
+│   ├── HelpCenter.tsx           # Direct admin chat support
+│   ├── Home.tsx                 # Landing page
+│   ├── Inbox.tsx                # Real-time 1:1 chat + UID search + @vendor mention
+│   ├── Login.tsx                # Email/password + Google OAuth (+ in-place stay mode)
+│   ├── MealSplits.tsx           # Meal splitting feed + create/join/cancel
+│   ├── OurTeam.tsx              # Team placeholder page
+│   ├── PrivacyPolicy.tsx        # Privacy policy (pending refresh)
+│   ├── Profile.tsx              # User profile, activity, verification, settings
+│   ├── Register.tsx             # Registration with validation
+│   ├── ResetPassword.tsx        # Password reset flow
+│   ├── TermsAndConditions.tsx   # Terms of service (pending refresh)
+│   ├── VendorDashboard.tsx      # Legacy vendor-role dashboard (unrouted)
+│   ├── VendorDetail.tsx         # Stall page, menu plate builder, photos, reviews
+│   └── VendorList.tsx           # Browse, search, filter, sort stalls
+├── services/
+│   ├── firebase.ts              # Firebase app + messaging init
+│   ├── geminiService.ts         # Client wrapper posting to /api/chat
+│   ├── mockDatabase.ts          # Real central Supabase API layer (1,585 lines, ~65 KB)
+│   ├── seeder.ts                # Legacy database seed script
+│   └── supabase.ts              # Supabase JS client init
+├── styles/
+│   ├── app.css                  # Complete design system & responsive layout
+│   └── fonts/                   # Self-hosted Anek Latin variable woff2 files
+├── utils/
+│   ├── compressImage.ts         # Canvas API JPEG resize/compression
+│   ├── format.ts                # rs, many, day, clock, nearDay, place
+│   ├── location.ts              # Haversine distance + vendor proximity sorting
+│   ├── notify.ts                # react-hot-toast wrapper
+│   ├── sanitize.ts              # Input sanitization & INPUT_LIMITS
+│   ├── uploadImage.ts           # Supabase Storage upload/delete (bucket: images)
+│   └── vendorStatus.ts          # Live/usual traffic helpers
+├── migrations/                  # 12 SQL migration files
 │   ├── 001_phase1_security_fixes.sql
 │   ├── 002_phase2_scalability.sql
 │   ├── 002a_create_split_participants.sql
@@ -139,117 +146,123 @@ Food-Hunt/
 │   ├── 002d_uuid_migration.sql
 │   ├── 003_add_maps_url.sql
 │   ├── 004_vendor_status.sql
-│   └── 005_location_support.sql
-│
-├── android/                    # Capacitor Android project
-├── dataconnect/                # Firebase Data Connect config
-├── public/                     # Static assets (icons, CSS, SW, SEO files)
-│
-├── App.tsx                     # Main router + provider tree
-├── index.tsx                   # React DOM entry point
-├── index.html                  # HTML shell (SEO, preloader, structured data)
-├── types.ts                    # TypeScript interfaces & enums
-├── capacitor.config.ts         # Capacitor Android config
-├── vite.config.ts              # Vite build + PWA + API middleware config
-├── firebase.json               # Firebase hosting/firestore config
-├── firestore.rules             # Firestore security rules
-├── firestore.indexes.json      # Firestore index definitions
-├── supabase_schema.sql         # Original database schema (v1)
-├── supabase_schema_v2.sql      # Consolidated schema (v2, current)
-├── wrangler.toml               # Cloudflare Wrangler config
-├── metadata.json               # App metadata (geolocation permissions)
-├── tsconfig.json               # TypeScript compiler configuration
-└── package.json                # Dependencies & scripts
+│   ├── 005_location_support.sql
+│   ├── 006_protect_user_role.sql
+│   ├── 007_add_fk_cascades.sql
+│   └── 008_college_email_verification.sql
+├── tests/
+│   ├── college_email.test.ts    # @lpu.in email verification tests
+│   └── split_limit.test.ts      # Split join request rate-limit tests
+├── public/                      # Icons, developer.jpg (400x400), SW, SEO files, _redirects
+├── android/                     # Capacitor Android project
+├── dataconnect/                 # Legacy Firebase Data Connect config (unused)
+├── App.tsx                      # Router, zones, lazy pages, global chrome
+├── index.tsx                    # React root + QueryClientProvider + styles/app.css
+├── index.html                   # HTML shell, SEO/JSON-LD, preloader, IG fallback
+├── types.ts                     # Shared TypeScript interfaces & enums
+├── capacitor.config.ts          # Capacitor Android config
+├── vite.config.ts               # Vite build + PWA + /api/* dev middleware
+├── wrangler.toml                # Cloudflare Pages config (nodejs_compat)
+├── firebase.json / .firebaserc / firestore.rules / firestore.indexes.json # Legacy Firebase config
+├── supabase_schema.sql          # Legacy database schema (v1)
+├── supabase_schema_v2.sql       # Consolidated base schema (v2; combine with 005–008)
+├── metadata.json                # App metadata
+├── tsconfig.json                # TypeScript config
+└── package.json                 # Dependencies & scripts
 ```
+
+> `design-preview/` is kept on disk locally and excluded via `.gitignore`.
 
 ---
 
 ## Environment Variables
 
-The project requires the following environment variables (defined in `.env`):
+Variable names referenced in code (never commit values):
 
-| Variable | Purpose |
-| --- | --- |
-| `VITE_SUPABASE_URL` | Supabase project URL (client-side) |
-| `VITE_SUPABASE_KEY` | Supabase anon/public key (client-side) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key (server-side only) |
-| `GEMINI_API_KEY` | Google Gemini API key (server-side API routes) |
-| `VITE_FIREBASE_API_KEY` | Firebase Web API key |
-| `VITE_FIREBASE_AUTH_DOMAIN` | Firebase Auth domain |
-| `VITE_FIREBASE_PROJECT_ID` | Firebase project ID |
-| `VITE_FIREBASE_STORAGE_BUCKET` | Firebase Storage bucket |
-| `VITE_FIREBASE_MESSAGING_SENDER_ID` | FCM sender ID |
-| `VITE_FIREBASE_APP_ID` | Firebase app ID |
-| `VITE_FIREBASE_VAPID_KEY` | FCM VAPID key for web push |
-| `FIREBASE_SERVICE_ACCOUNT_KEY` | Firebase Admin SDK service account (JSON) |
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL` | Client + server | Supabase project URL (`SUPABASE_URL` fallback checked in some server code) |
+| `VITE_SUPABASE_KEY` | Client + server | Supabase anon/public key (`VITE_SUPABASE_ANON_KEY` fallback in some server code) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server only | Supabase service role key (push + college email verification) |
+| `GEMINI_API_KEY` | Server only | Google Gemini API key (`functions/api/chat.js`, `scan-menu.js`) |
+| `GMAIL_USER` | Server only | Gmail sender address for `@lpu.in` OTP emails |
+| `GMAIL_APP_PASSWORD` | Server only | Gmail app password for SMTP (`smtp.gmail.com:465`) |
+| `SHOW_CODES` | Dev only | Set to `true` in Vite middleware to log OTP codes / SMTP responses locally |
+| `VITE_FIREBASE_API_KEY` | Client | Firebase Web API key (FCM) |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Client | Firebase Auth domain |
+| `VITE_FIREBASE_PROJECT_ID` | Client | Firebase project ID |
+| `VITE_FIREBASE_STORAGE_BUCKET` | Client | Firebase Storage bucket |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Client | FCM sender ID |
+| `VITE_FIREBASE_APP_ID` | Client | Firebase app ID |
+| `VITE_FIREBASE_VAPID_KEY` | Client | FCM Web Push VAPID key |
+| `FIREBASE_SERVICE_ACCOUNT_KEY` | Server only | Firebase Admin SDK service account JSON |
+| `CAPACITOR_BUILD` | Build time | When `'true'`, sets Vite `base: ''` for Capacitor packaging |
 
-> **Note:** `VITE_` prefixed variables are exposed to the client bundle. Non-prefixed variables are server-side only (API routes).
+> **Pre-deploy reminder:** Before deploying LPU email verification to production, make sure `GMAIL_USER` and `GMAIL_APP_PASSWORD` are set in Cloudflare Pages Dashboard → Settings → Environment Variables, and confirm `nodejs_compat` is active on project `food-hunt`.
 
 ---
 
 ## Development Commands
 
 ```bash
-npm run dev        # Start Vite dev server (port 3000)
-npm run build      # Production build → dist/
-npm run preview    # Preview production build locally
-npm run deploy     # Build + deploy to Cloudflare Pages via Wrangler
+npm run dev       # Start Vite dev server (port 3000, bound to 0.0.0.0)
+npm run build     # Production build → dist/
+npm run preview   # Preview dist/ locally
+npx vitest run    # Run unit tests (tests/college_email.test.ts, tests/split_limit.test.ts)
 ```
+
+### Deployment (Cloudflare Pages)
+
+Deployments are run manually via Wrangler to project **`food-hunt`**:
+
+```bash
+npm run build && npx wrangler pages deploy dist --project-name food-hunt --branch master
+```
+
+> **Mismatch noted:** `package.json` `scripts.deploy` still passes `--project-name foodhunt101` (not yet updated to `food-hunt`).
 
 ### Android (Capacitor)
 
 ```bash
-npx cap sync android   # Sync web assets to Android project
-npx cap open android   # Open in Android Studio
-npx cap run android    # Build and run on device/emulator
+npx cap sync android
+npx cap open android
+npx cap run android
 ```
 
 ---
 
 ## Key Architectural Decisions
 
-### 1. Flat Source Layout (No `src/` Directory)
-All source files live in the project root. The `@` alias maps to the project root via `tsconfig.json` paths and `vite.config.ts` resolve alias.
+1. **Flat source layout** — All source files live at the repo root (`@` maps to `.`).
+2. **Dual API layer (dev vs production)** — Local dev uses Vite middleware (`api/*.js` + `server/collegeEmail.js` directly); production uses Cloudflare Pages Functions (`functions/api/*`).
+   - *Known drift:* `api/chat.js` uses plain `fetch` to Route429 (`gemini-3.6-flash`, includes FAQ/About/Building It Live context, no `GEMINI_API_KEY` check), while `functions/api/chat.js` uses `@google/generative-ai` (`gemini-flash-latest`, requires `GEMINI_API_KEY`, lacks the updated FAQ/About prompt).
+3. **Supabase as primary backend** — PostgreSQL + RLS, Auth (email/password + Google OAuth), Realtime (chat + vendor updates), Storage (`images` bucket).
+4. **Firebase for push notifications only** — Firestore rules and Data Connect files are legacy configs; app data lives in Supabase.
+5. **Offline-first caching** — `QueryClient` uses `networkMode: 'offlineFirst'`, `staleTime: 5m`, `gcTime: 30m`, `retry: 1`, `refetchOnWindowFocus: true`. `OfflineBanner` displays offline state.
+6. **Central API layer (`services/mockDatabase.ts`)** — Despite its name, this is the real Supabase client API layer (`api.users`, `api.vendors`, `api.menus`, `api.reviews`, `api.splits`, `api.messages`, `api.admin`).
+7. **Provider hierarchy** (`index.tsx` + `App.tsx`):
+   ```text
+   React.StrictMode
+     └── QueryClientProvider (TanStack Query)
+           └── ThemeProvider (light / dark / system)
+                 └── AuthProvider (Supabase Auth + user state)
+                       └── BrowserRouter
+                             └── LocationProvider (campus + GPS)
+                                   └── ScrollToTop + AppContent
+   ```
+8. **Signed-out tab lock** — Opening `/inbox` or `/profile` while signed out (or disabled) renders `<Login stay />` in place instead of redirecting (commit `52fc841`).
+9. **Chat deletion on split decline/leave** — Declining a join request deletes the conversation for both users. Confirmed as **intended behavior**.
+10. **PWA install prompt** — `useInstallPrompt` listens for `beforeinstallprompt` at module load and detects iOS/Android/in-app browsers. Dismissal snoozes for **7 days** in `localStorage` (`fh_install_dismissed_at`).
 
-### 2. Dual API Layer (Dev vs Production)
-- **Development**: Vite custom middleware plugin proxies `/api/*` routes to handlers in `api/` directory, shimming Express-like `req.body`, `res.status()`, `res.json()`.
-- **Production**: Cloudflare Pages Functions in `functions/api/` handle the same routes natively.
+---
 
-### 3. Supabase as Primary Backend
-- **Database**: PostgreSQL with Row-Level Security (RLS)
-- **Auth**: Email/password + Google OAuth (via Supabase Auth, not Firebase Auth for persistence)
-- **Realtime**: Supabase Realtime subscriptions for chat, vendor updates
-- **Storage**: Image uploads (vendor logos, menu photos, profile pictures)
+## Database Schema & Migrations
 
-### 4. Firebase for Notifications Only
-Firebase is used solely for Cloud Messaging (push notifications). Auth and Firestore rules exist as legacy config but the app uses Supabase for all data operations.
-
-### 5. Offline-First with TanStack Query
-- `networkMode: 'offlineFirst'` serves cached data when offline
-- 5-minute stale time, 30-minute garbage collection
-- `OfflineBanner` component shows connectivity status
-- Shared vendor cache across 5+ components eliminates redundant API calls
-
-### 6. Central API Service (`mockDatabase.ts`)
-Despite its name, this is the **real** production API layer — a 64KB module containing all Supabase queries organized by domain:
-- `api.users.*`, `api.vendors.*`, `api.splits.*`, `api.messages.*`, `api.admin.*`
-- All methods return `GenericResponse<T>` with `{success, message, data?}`
-- Includes input sanitization, cascading updates, and business logic enforcement
-
-### 7. Provider Hierarchy
-```
-React.StrictMode
-  └── QueryClientProvider (TanStack Query)
-        └── ThemeProvider (dark/light/system)
-              └── AuthProvider (Supabase Auth + user state)
-                    └── BrowserRouter
-                          └── LocationProvider (geolocation)
-                                └── ScrollToTop + AppContent
-```
-
-### 8. PWA Install Prompt
-A custom hook (`useInstallPrompt.ts`) captures the browser's `beforeinstallprompt` event and detects iOS devices. The global `InstallAppPopup.tsx` component automatically shows an install prompt on page load unless the app is already installed or the user dismisses it (dismissal persists for the current session via `sessionStorage`).
-
+Consolidated base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) (UUID `users.id`, `split_participants` join table, `public_profiles` view, `is_admin()`, RLS policies). Migrations `005`–`008` add:
+- `005_location_support.sql` — `campus_locations` (seeded LPU spots) and `user_addresses`
+- `006_protect_user_role.sql` — `trg_protect_user_sensitive_columns` trigger preventing self-escalation of `role`, `is_disabled`, `loyalty_points`
+- `007_add_fk_cascades.sql` — `ON DELETE CASCADE` / `SET NULL` fixes for user/vendor deletion
+- `008_college_email_verification.sql` — private `college_email_verifications` table (service_role only), clears legacy simulated Aadhaar badges, extends trigger to cover `is_verified` and `INSERT`. **Applied on live Supabase** (confirmed by OTP testing).
 
 ---
 
@@ -257,58 +270,43 @@ A custom hook (`useInstallPrompt.ts`) captures the browser's `beforeinstallpromp
 
 | Role | Access |
 | --- | --- |
-| `student` | Default. Browse vendors, create/join splits, chat, review |
-| `admin` | Full platform access. Manage vendors, users, view stats |
-| `vendor` | Vendor dashboard access (WIP) |
+| `student` | Default. Browse stalls, create/join splits, chat, review, verify `@lpu.in` email |
+| `admin` | Full platform access (`AdminDashboard` tabs: overview, vendors, users) |
+| `vendor` | Enum exists; `pages/VendorDashboard.tsx` is currently unrouted |
 
 ---
 
-## Database Schema Version
+## Recent Changes & Current State
 
-The current production schema is **v2** ([supabase_schema_v2.sql](file:///c:/Important/Code/Food-hunt-master/supabase_schema_v2.sql)):
-- `users.id` is UUID (migrated from text)
-- `split_participants` join table (replaced `people_joined_ids` array)
-- Full RLS policies with `DROP POLICY IF EXISTS` for idempotent deployment
-- 9 migration files in `migrations/` directory track schema evolution
+### Last committed (`52fc841`)
+- Fixed mobile signed-out `/inbox` and `/profile` redirect glitch by rendering `<Login stay />` in place. Deployed manually to Cloudflare Pages project `food-hunt`.
 
----
+### Current uncommitted local changes (Batch 1 + founder photo)
+- `.gitignore` — added `design-preview/`
+- `pages/AboutUs.tsx` — founder email updated to `justkalesh@gmail.com` (`@kalash.who` kept on About only); added Building It Live email (`buildingitlive@gmail.com`); updated founder image `width`/`height` to `400x400` (**verified**)
+- `public/developer.jpg` — replaced with uploaded `400x400` portrait (visual check on `/about` pending for `brightness(1.5)` / `aspect-ratio: 4/5` in `styles/app.css`)
+- `index.html` — JSON-LD `sameAs` Instagram updated to `@foodhunt.app`
+- `api/chat.js` — `@foodhunt101lpu` → `@foodhunt.app` + added Building It Live details (note `functions/api/chat.js` not yet reconciled)
+- `server/switches.js` — `LPU_VERIFICATION_ON = true` (**verified live in dev**, Gmail SMTP returned `250 2.0.0 OK`)
+- `functions/api/college-email/send.js` — wired `sendCode` from `server/gmail.js`
+- `components/CollegeEmailVerification.tsx` — hint updated to mention Junk / Quarantined emails
+- `styles/app.css` — fixed `date`/`time` input overflow and `.two` row alignment (**verified fixed**); added `touch-action: manipulation` on `html` (**pending phone test**)
+- `CODE_REVIEW_STATUS.md` — deleted as obsolete; `README.md`, `CONTEXT.md`, `DESIGN.md` updated to match codebase
 
-## Deployment Architecture
+Unit tests (`npx vitest run`): 2 files, 15 tests passing as of Batch 1.
 
-```
-                    ┌─────────────────────────┐
-                    │   Cloudflare Pages       │
-                    │  (food-hunt.app)         │
-                    ├─────────────────────────┤
-                    │  Static: dist/           │
-                    │  Functions: functions/api/│
-                    └──────────┬──────────────┘
-                               │
-              ┌────────────────┼────────────────┐
-              │                │                │
-     ┌────────▼──────┐ ┌──────▼───────┐ ┌──────▼───────┐
-     │   Supabase     │ │ Google Gemini│ │   Firebase   │
-     │ (PostgreSQL +  │ │  (AI/Vision) │ │   (FCM)      │
-     │  Auth + RT +   │ │              │ │              │
-     │  Storage)      │ │              │ │              │
-     └───────────────┘ └──────────────┘ └──────────────┘
-```
+### Queued / Open Work
+- **Immediate checks:** Phone Wi-Fi preview (likely campus Wi-Fi client isolation on `10.36.101.77/20` or Windows Firewall blocking port 3000), `/about` visual check for new `developer.jpg`, phone zoom check (`touch-action: manipulation`).
+- **Batch 2:** Vendor photo album mobile fix (code audit complete — suspects: `loading="lazy"` inside scrollable modal, `.mbody` grid vs flex + missing `height: auto`, no `onError` / duplicate `key={url}`, `.shop .acts` horizontal clip, immediate delete-before-save in `ImageUpload.tsx`); fuzzy ("elastic") + ghost search on `VendorList`.
+- **Batch 3 (Security):** Injection protection across all inputs + `ilike` escaping + URL scheme validation; `public/_headers` (clickjacking / CSP `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`); forgot-password & CSRF/CORS audit; JWT & auth enforcement on `/api/send-push` and `/api/scan-menu` (currently no auth/admin check); rate limiting & prompt hardening on `/api/chat`; reconcile `api/chat.js` vs `functions/api/chat.js`.
+- **Batch 4 (Features):** Public read-only vendor API / proxy with caching & rate limits; first-visit walkthrough tutorial.
+- **Known bugs noted (not yet fixed):** `scan-menu.js` strips decimals from prices (`45.50` → `4550`); `mockDatabase.ts` review `+5` loyalty points reverted by trigger `006`/`008`; `mockDatabase.ts` calls `supabase.auth.admin.createUser` in browser; `getReviews` does not join reviewer names; `AdminDashboard` "Active vendors" counts inactive rows; stale `package.json` `deploy` project name (`foodhunt101`); stale `PrivacyPolicy.tsx`, `TermsAndConditions.tsx`, `public/sitemap.xml`.
 
 ---
 
-## Code Review Phases (All Complete)
+## Contact & Attribution
 
-| Phase | Area | Key Changes |
-| --- | --- | --- |
-| 1 | Security | RLS policies, `public_profiles` view, `is_admin()` function |
-| 2 | Scalability | `split_participants` table, UUID migration, API refactor |
-| 3 | Performance | Static gradient mesh (replaces blur), framer-motion transitions |
-| 4 | Offline | TanStack Query, offline-first mode, OfflineBanner, query/mutation hooks |
-
----
-
-## Contact
-
-- **Email**: foodhunt101lpu@gmail.com
-- **Domain**: https://food-hunt.app
-- **App ID** (Android): `com.foodhunt.app`
+- **Food-Hunt:** `foodhunt101lpu@gmail.com` · `@foodhunt.app` · `https://food-hunt.app`
+- **Founder (About section only):** Kalash Mani Tripathi · `justkalesh@gmail.com` · `@kalash.who`
+- **Studio:** Building It Live · `buildingitlive@gmail.com` · `https://buildingitlive.com` (footer already reads *"Made by Building It Live"*)
+- **App ID (Android):** `com.foodhunt.app`
