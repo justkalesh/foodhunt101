@@ -7,6 +7,7 @@ const TIMEOUT_MS = 15_000;
 const BOUNDARY = 'fh_verify_boundary_1';
 
 const cleanHeader = (value) => String(value || '').replace(/[\r\n]/g, '').trim();
+const unquote = (value) => cleanHeader(value).replace(/^(['"])(.*)\1$/, '$2');
 const dotStuff = (text) => text.replace(/\r?\n/g, '\r\n').replace(/^\./gm, '..');
 
 function toBase64(text) {
@@ -76,8 +77,8 @@ function buildMessage(from, to, code) {
  * Avoids Node's `nodemailer` / `node:net` stack so it runs natively on Cloudflare Pages Functions.
  */
 export async function sendCode(env, to, code) {
-  const user = cleanHeader(env.GMAIL_USER);
-  const pass = String(env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '');
+  const user = unquote(env.GMAIL_USER);
+  const pass = unquote(env.GMAIL_APP_PASSWORD).replace(/\s/g, '');
   const recipient = cleanHeader(to);
   if (!user || !pass) throw new Error('GMAIL_USER or GMAIL_APP_PASSWORD is missing');
   if (/[<>]/.test(user) || /[<>]/.test(recipient)) throw new Error('Invalid email address');

@@ -80,4 +80,25 @@ describe('gmailWorkers SMTP sender', () => {
   it('fails fast when credentials are missing', async () => {
     await expect(sendCode({}, 'a@lpu.in', '111111')).rejects.toThrow('missing');
   });
+
+  it('strips accidental surrounding quotes from credentials copied from .env', async () => {
+    script = [
+      ['220 smtp.gmail.com ESMTP ready\r\n'],
+      ['250 OK\r\n'],
+      ['235 2.7.0 Accepted\r\n'],
+      ['250 2.1.0 OK\r\n'],
+      ['250 2.1.5 OK\r\n'],
+      ['354 Go ahead\r\n'],
+      ['250 2.0.0 OK queued\r\n'],
+      ['221 bye\r\n'],
+    ];
+
+    await sendCode(
+      { GMAIL_USER: '"sender@gmail.com"', GMAIL_APP_PASSWORD: '"abcd efgh ijkl mnop"' },
+      'student@lpu.in',
+      '123456'
+    );
+
+    expect(sent[1]).toBe(`AUTH PLAIN ${btoa('\0sender@gmail.com\0abcdefghijklmnop')}\r\n`);
+  });
 });

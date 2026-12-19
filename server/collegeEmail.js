@@ -68,11 +68,11 @@ async function send(body, user, db, env, mail) {
     how = await mail(env, email, code);
   } catch (error) {
     console.error('College email not sent:', error);
-    // Let them try again straight away. If Gmail itself is full, it doesn't use up one of their codes either.
+    // Let them try again straight away without burning their daily send allowance.
     const isFull = gmailIsFull(error);
-    await codes().update({ code_hash: null, sent_at: at(now - RESEND_WAIT), ...(isFull && { sends: next.sends - 1 }) }).eq('user_id', user.id);
+    await codes().update({ code_hash: null, sent_at: at(now - RESEND_WAIT), sends: Math.max(0, next.sends - 1) }).eq('user_id', user.id);
     if (isFull) return full();
-    return reply(502, 'We couldn’t send the email. Try again in a little while.');
+    return reply(503, 'We couldn’t send the email. Try again in a little while.');
   }
   return reply(200, 'Code sent.', { wait: 60, ...(how === 'printed' && { printed: true }) });
 }

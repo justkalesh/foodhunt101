@@ -124,9 +124,9 @@ describe('LPU email verification', () => {
     expect((await call('send', 'd', { email: 'x@lpu.in' })).status).toBe(429);
   });
 
-  it('allows another try when the email could not be sent', async () => {
+  it('allows another try when the email could not be sent, without using up a code', async () => {
     const broken = async () => { throw new Error('down'); };
-    expect((await call('send', 'a', { email: 'a@lpu.in' }, { mail: broken })).status).toBe(502);
+    for (let i = 0; i < 6; i++) expect((await call('send', 'a', { email: 'a@lpu.in' }, { mail: broken })).status).toBe(503);
     expect((await call('send', 'a', { email: 'a@lpu.in' })).status).toBe(200);
   });
 
