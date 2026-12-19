@@ -8,6 +8,14 @@ import { rs } from '../utils/format';
 
 const EXAMPLE_BILL = 240;
 
+const mealForHour = (hour: number): string => {
+  if (hour >= 5 && hour < 11) return 'breakfast';
+  if (hour >= 11 && hour < 16) return 'lunch';
+  if (hour >= 16 && hour < 19) return 'a snack';
+  if (hour >= 19 && hour < 23) return 'dinner';
+  return 'a late bite';
+};
+
 const Home: React.FC = () => {
   usePageMeta({
     title: 'Food-Hunt — Campus Food Discovery at LPU',
@@ -35,11 +43,13 @@ const Home: React.FC = () => {
     : inBudget.length ? `${inBudget.length} of ${vendors.length} stalls average ${rs(budget)} a meal or less.`
     : 'Nothing averages that low. Slide up a little.';
 
+  const meal = mealForHour(new Date().getHours());
+
   return (
     <>
       <header className="zone">
         <div className="hero pad">
-          <h1 className="giant">What’s lunch for <output htmlFor="budget">{rs(budget)}</output>?</h1>
+          <h1 className="giant">What’s <span className="keep">{meal}</span> <span className="keep">for&nbsp;<output htmlFor="budget">{rs(budget)}</output>?</span></h1>
           <div>
             <label htmlFor="budget">{answer}</label>
             <input id="budget" type="range" min={low} max={high} step={5} value={budget} aria-valuetext={rs(budget)} onChange={e => setBudget(Number(e.target.value))} />
