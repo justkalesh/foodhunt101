@@ -33,7 +33,7 @@ vi.mock('../services/supabase', () => ({
             }
             // Catch-all for other tables (conversations, messages, etc used in requestJoin)
             return {
-                select: () => ({ eq: () => ({ single: () => ({ data: {} }), maybeSingle: () => ({ data: {} }) }) }),
+                select: () => ({ eq: () => ({ single: () => ({ data: {} }), maybeSingle: () => ({ data: {} }) }), in: () => ({ data: [] }) }),
                 insert: () => ({ select: () => ({ single: () => ({ data: { id: 'msg_123' }, error: null }) }) }),
                 update: () => ({ eq: () => ({}) })
             };

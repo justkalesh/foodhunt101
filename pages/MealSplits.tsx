@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/mockDatabase';
@@ -165,7 +165,16 @@ const MealSplits: React.FC = () => {
   const { data: queriedVendors } = useVendors();
   const [splits, setSplits] = useState<MealSplit[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  // Splits I've asked to join and am waiting on. The buttons change straight away;
+  // the saving happens behind them, one tap at a time for each split.
   const [myRequests, setMyRequests] = useState<string[]>([]);
+  const requestIds = useRef<Record<string, string>>({});
+  const queue = useRef<Record<string, Promise<unknown>>>({});
+  const inTurn = (splitId: string, job: () => Promise<unknown>) => {
+    const next = (queue.current[splitId] || Promise.resolve()).then(job, job);
+    queue.current[splitId] = next;
+    return next;
+  };
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -237,7 +246,10 @@ const MealSplits: React.FC = () => {
       // @ts-ignore
       const reqRes = await api.splits.getMyRequests(user.id);
       if (reqRes.success && reqRes.data) {
-        setMyRequests(reqRes.data.map((r: any) => r.split_id));
+        // Only requests still waiting for the host. Declined ones used to keep a Withdraw button.
+        const waiting = reqRes.data.filter(r => r.status === 'pending');
+        waiting.forEach(r => { requestIds.current[r.split_id] = r.id; });
+        setMyRequests(waiting.map(r => r.split_id));
       }
     }
     setLoading(false);
@@ -322,27 +334,35 @@ const MealSplits: React.FC = () => {
       setShowAuthModal(true);
       return;
     }
-    const res = await api.splits.requestJoin(id, user.id);
-    if (res.success) {
-      notify.ok(res.message);
-      fetchData();
-    } else {
-      notify.bad(res.message);
-    }
-  };
-
-  const handleCancelRequest = async (splitId: string) => {
-    const reqRes = await api.splits.getMyRequests(user!.id);
-    const req = reqRes.data?.find(r => r.split_id === splitId);
-    if (req) {
-      const res = await api.splits.cancelRequest(req.id);
-      if (res.success) {
-        notify.ok('Request withdrawn.');
-        fetchData();
+    const me = user.id;
+    setMyRequests(list => list.includes(id) ? list : [...list, id]);
+    notify.ok('Request sent. The host will reply in your inbox.');
+    inTurn(id, async () => {
+      const res = await api.splits.requestJoin(id, me);
+      if (res.success && res.data) {
+        requestIds.current[id] = res.data.id;
       } else {
+        setMyRequests(list => list.filter(s => s !== id));
         notify.bad(res.message);
       }
-    }
+    });
+  };
+
+  const handleCancelRequest = (splitId: string) => {
+    setMyRequests(list => list.filter(s => s !== splitId));
+    notify.ok('Request withdrawn.');
+    inTurn(splitId, async () => {
+      // Runs after the request itself has finished saving, even if Withdraw was tapped straight away
+      const requestId = requestIds.current[splitId];
+      if (!requestId) return;
+      const res = await api.splits.cancelRequest(requestId);
+      if (res.success) {
+        delete requestIds.current[splitId];
+      } else {
+        setMyRequests(list => list.includes(splitId) ? list : [...list, splitId]);
+        notify.bad(res.message);
+      }
+    });
   };
 
   // Show leave confirmation modal

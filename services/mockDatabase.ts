@@ -734,23 +734,20 @@ export const api = {
         const startOfSlot = new Date(now);
         startOfSlot.setHours(currentSlot * 3, 0, 0, 0);
 
-        const { count, error: countError } = await supabase
-          .from('split_join_requests')
-          .select('*', { count: 'exact', head: true })
-          .eq('requester_id', userId)
-          .gte('created_at', startOfSlot.toISOString());
+        // 1–2. The three checks don't depend on each other, so ask for them together
+        const [{ count, error: countError }, { data: split }, alreadyJoined] = await Promise.all([
+          supabase.from('split_join_requests').select('*', { count: 'exact', head: true })
+            .eq('requester_id', userId).gte('created_at', startOfSlot.toISOString()),
+          supabase.from('meal_splits').select('creator_id, dish_name, vendor_name, split_time').eq('id', splitId).single(),
+          isUserParticipant(splitId, userId),
+        ]);
 
         if (countError) throw countError;
 
         if ((count || 0) >= 5) {
           return { success: false, message: 'Rate limit exceeded: You can only request 5 splits in this 3-hour slot.' };
         }
-
-        // 2. Check if already joined via split_participants
-        const { data: split } = await supabase.from('meal_splits').select('creator_id, dish_name, vendor_name, split_time').eq('id', splitId).single();
         if (!split) return { success: false, message: 'Split not found' };
-
-        const alreadyJoined = await isUserParticipant(splitId, userId);
         if (alreadyJoined) return { success: false, message: 'You have already joined this split.' };
 
         // 3. Create Request
@@ -773,10 +770,13 @@ export const api = {
         const content = `Hii, I'd like to join your split of ${split.dish_name} from ${split.vendor_name} on ${formattedDate} at ${formattedTime}.`;
         const chatId = [userId, split.creator_id].sort().join('_');
 
-        const { data: existingChat } = await supabase.from('conversations').select('id').eq('id', chatId).maybeSingle();
+        const [{ data: existingChat }, { data: people }] = await Promise.all([
+          supabase.from('conversations').select('id').eq('id', chatId).maybeSingle(),
+          supabase.from('users').select('id,name,email').in('id', [userId, split.creator_id]),
+        ]);
         if (!existingChat) {
-          const { data: s } = await supabase.from('users').select('name,email').eq('id', userId).single();
-          const { data: r } = await supabase.from('users').select('name,email').eq('id', split.creator_id).single();
+          const pick = (id: string) => { const p = (people || []).find(x => x.id === id); return p && { name: p.name, email: p.email }; };
+          const s = pick(userId), r = pick(split.creator_id);
           await supabase.from('conversations').insert({
             id: chatId,
             participants: [userId, split.creator_id],
@@ -785,19 +785,20 @@ export const api = {
           });
         }
 
-        await supabase.from('messages').insert({
-          conversation_id: chatId,
-          sender_id: userId,
-          receiver_id: split.creator_id,
-          content: content,
-          request_id: request.id
-        });
-
-        // Update conversation last_message
-        await supabase.from('conversations').update({
-          last_message: { content, sender_id: userId, created_at: new Date().toISOString(), is_read: false },
-          updated_at: new Date().toISOString()
-        }).eq('id', chatId);
+        // The message and the chat preview are saved together
+        await Promise.all([
+          supabase.from('messages').insert({
+            conversation_id: chatId,
+            sender_id: userId,
+            receiver_id: split.creator_id,
+            content: content,
+            request_id: request.id
+          }),
+          supabase.from('conversations').update({
+            last_message: { content, sender_id: userId, created_at: new Date().toISOString(), is_read: false },
+            updated_at: new Date().toISOString()
+          }).eq('id', chatId),
+        ]);
 
         return { success: true, message: 'Request sent successfully!', data: request as SplitRequest };
 
@@ -808,20 +809,13 @@ export const api = {
 
     cancelRequest: async (requestId: string): Promise<GenericResponse<null>> => {
       try {
-        // 1. Get request info if needed
-        const { data: request } = await supabase.from('split_join_requests').select('*').eq('id', requestId).single();
-
         let conversationId = null;
 
-        if (request) {
-          // 2. Find the automated message (This likely holds the FK constraint preventing request deletion)
-          const { data: message } = await supabase.from('messages').select('id, conversation_id').eq('request_id', requestId).single();
-
-          if (message) {
-            conversationId = message.conversation_id;
-            // 3. Delete the message FIRST
-            await supabase.from('messages').delete().eq('id', message.id);
-          }
+        // 1. Find the request message. It points at the request, so it has to go first.
+        const { data: message } = await supabase.from('messages').select('id, conversation_id').eq('request_id', requestId).maybeSingle();
+        if (message) {
+          conversationId = message.conversation_id;
+          await supabase.from('messages').delete().eq('id', message.id);
         }
 
         // 4. Delete Request (Now safe if FK was the issue)
