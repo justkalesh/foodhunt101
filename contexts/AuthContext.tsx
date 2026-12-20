@@ -3,6 +3,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import { User, AuthResponse, UserRole } from '../types';
 import { supabase } from '../services/supabase';
 import { api } from '../services/mockDatabase';
+import { postApi } from '../services/apiFetch';
 
 // Production custom domain — Supabase redirects go here, not the default Cloudflare Pages domain
 const SITE_URL = import.meta.env.PROD ? 'https://food-hunt.app' : window.location.origin;
@@ -223,14 +224,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Let's try to resolve the admin email to an ID.
         const res = await api.users.search('foodhunt101lpu@gmail.com');
         if (res.success && res.data) {
-          await fetch('/api/send-push', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              userId: res.data.id,
-              title: 'New Member Joined!',
-              body: `${newUser.name} just joined the Food Hunt!`
-            })
+          await postApi('/api/send-push', {
+            userId: res.data.id,
+            title: 'New Member Joined!',
+            body: `${newUser.name} just joined the Food Hunt!`
           });
         }
       } catch (e) {

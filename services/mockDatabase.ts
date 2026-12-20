@@ -1,6 +1,7 @@
 
 import { User, Vendor, Review, MealSplit, GenericResponse, MenuItem, Message, Conversation, SplitRequest, SplitParticipant } from '../types';
 import { supabase } from './supabase';
+import { literalLike } from '../utils/safeUrl';
 import { sanitizeReviewText, sanitizeMessageContent, sanitizeDishName, sanitizeName, sanitizeString, INPUT_LIMITS } from '../utils/sanitize';
 
 // --- Helper Functions ---
@@ -346,7 +347,7 @@ export const api = {
         const { data: exactMatch, error: exactError } = await supabase
           .from('users')
           .select('*')
-          .ilike('email', trimmedQuery)
+          .ilike('email', literalLike(trimmedQuery))
           .maybeSingle();
 
         if (exactError && !exactError.message.includes('multiple')) throw exactError;
@@ -366,7 +367,7 @@ export const api = {
         const { data: partialMatch, error: partialError } = await supabase
           .from('users')
           .select('*')
-          .ilike('email', `%${trimmedQuery}%`)
+          .ilike('email', `%${literalLike(trimmedQuery)}%`)
           .limit(1)
           .maybeSingle();
 

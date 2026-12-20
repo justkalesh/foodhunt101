@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/mockDatabase';
+import { postApi } from '../services/apiFetch';
 import { User, UserRole } from '../types';
 import { PageLoading } from '../components/ui/LoadingSpinner';
 import ImageUpload from '../components/ui/ImageUpload';
@@ -182,14 +183,10 @@ const AdminUsers: React.FC = () => {
 
     try {
       const isAllUsers = pushTarget.id === 'ALL';
-      const response = await fetch('/api/send-push', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: isAllUsers ? 'ALL' : pushTarget.id,
-          title: pushData.title,
-          body: pushData.body,
-        })
+      const response = await postApi('/api/send-push', {
+        userId: isAllUsers ? 'ALL' : pushTarget.id,
+        title: pushData.title,
+        body: pushData.body,
       });
       const data = await response.json();
       if (data.success) {

@@ -233,7 +233,7 @@ const Chatbot: React.FC = () => {
                     )}
                     <form className="send" onSubmit={e => { e.preventDefault(); handleSend(); }}>
                         <label className="vh" htmlFor="bot-input">Ask about food</label>
-                        <input id="bot-input" className="box" placeholder="Ask about food" autoComplete="off" value={input} onChange={e => setInput(e.target.value)} />
+                        <input id="bot-input" className="box" placeholder="Ask about food" autoComplete="off" maxLength={500} value={input} onChange={e => setInput(e.target.value)} />
                         <button className="btn" aria-label="Send" disabled={!input.trim() || loading}><Send /></button>
                     </form>
                 </Modal>

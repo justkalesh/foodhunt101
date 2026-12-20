@@ -216,4 +216,4 @@ From [supabase_schema_v2.sql](supabase_schema_v2.sql) + migrations `005`–`008`
 | `user_addresses` (`005`) | Own | Own | — | Own |
 | `college_email_verifications` (`008`) | `service_role` only | `service_role` only | `service_role` only | `service_role` only |
 
-*See [CONTEXT.md](CONTEXT.md) for queued security hardening (Batch 3: headers, API auth/rate limits, injection audit, CORS, JWT checks).*
+*Security hardening (Batch 3: headers, API auth and rate limits, input checks) is described in [CONTEXT.md](CONTEXT.md).*

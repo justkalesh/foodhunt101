@@ -15,6 +15,7 @@ import { getEffectiveTrafficConfig } from '../utils/vendorStatus';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { useVendor, useVendorReviews, useMenuItems as useMenuItemsQuery } from '../hooks/useVendors';
 import { day, many, place, rs } from '../utils/format';
+import { webUrl } from '../utils/safeUrl';
 import { notify } from '../utils/notify';
 
 const FIRST_ITEMS = 8;
@@ -137,14 +138,15 @@ const VendorDetail: React.FC = () => {
     };
 
     const handleOpenMap = async () => {
-        if (!vendor?.maps_url) return;
+        const mapsUrl = webUrl(vendor?.maps_url);
+        if (!mapsUrl) return;
         try {
             // Try Capacitor Browser plugin for native apps
             const { Browser } = await import('@capacitor/browser');
-            await Browser.open({ url: vendor.maps_url });
+            await Browser.open({ url: mapsUrl });
         } catch {
             // Fallback: open in new tab (web or if plugin unavailable)
-            window.open(vendor.maps_url, '_blank', 'noopener,noreferrer');
+            window.open(mapsUrl, '_blank', 'noopener,noreferrer');
         }
     };
 
@@ -214,7 +216,7 @@ const VendorDetail: React.FC = () => {
         );
     }
 
-    const photos = (vendor.menu_image_urls || []).filter(Boolean);
+    const photos = (vendor.menu_image_urls || []).map(webUrl).filter(Boolean);
     const phone = /\d{6}/.test(vendor.contact_number || '') ? vendor.contact_number.trim() : '';
     const traffic = getEffectiveTrafficConfig(vendor);
     const ratingCount = Math.max(vendor.rating_count || 0, reviews.length);
@@ -248,7 +250,7 @@ const VendorDetail: React.FC = () => {
                         <p className="where">{place(vendor.location)}. {(vendor.cuisine || '').replace(/[- ]?food$/i, '') || 'Campus'} food{vendor.lowest_item_price ? `, from ${rs(vendor.lowest_item_price)}` : ''}.</p>
                         <div className="chips acts">
                             {phone && <a href={`tel:${phone}`}><Phone aria-hidden="true" />{phone}</a>}
-                            {vendor.maps_url && <button onClick={handleOpenMap}><MapPin aria-hidden="true" />Maps</button>}
+                            {webUrl(vendor.maps_url) && <button onClick={handleOpenMap}><MapPin aria-hidden="true" />Maps</button>}
                             {photos.length > 0 && <button onClick={() => setShowPhotos(true)}><Images aria-hidden="true" />Photos ({photos.length})</button>}
                             <button className="only" onClick={handleShare} aria-label="Share this stall" title="Share"><Share2 aria-hidden="true" /></button>
                         </div>

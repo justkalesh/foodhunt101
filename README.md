@@ -35,20 +35,20 @@ Campus food discovery, menu browsing, meal splitting, real-time chat, and AI rec
 ```text
 Food-hunt-master/
 ├── android/                  # Capacitor Android project
-├── api/                      # Local dev serverless API handlers (Vite middleware)
-│   ├── chat.js               # AI chatbot endpoint (Route429 fetch, gemini-3.6-flash)
-│   ├── scan-menu.js          # Menu image OCR (gemini-flash-latest)
-│   └── send-push.js          # Push notification sender (FCM)
-├── functions/                # Cloudflare Pages Functions (production)
+├── functions/                # Cloudflare Pages Functions (thin wrappers around server/*.js)
 │   ├── _routes.json          # Routing config (/api/*)
 │   └── api/
-│       ├── chat.js           # Production chatbot endpoint (@google/generative-ai)
-│       ├── scan-menu.js      # Production menu OCR endpoint
-│       ├── send-push.js      # Production push notification sender
+│       ├── chat.js           # → server/chat.js
+│       ├── scan-menu.js      # → server/scanMenu.js
+│       ├── send-push.js      # → server/sendPush.js
 │       └── college-email/
 │           ├── send.js       # Send @lpu.in verification code
 │           └── verify.js     # Verify @lpu.in code
-├── server/                   # Shared server logic (used by dev & production)
+├── server/                   # All server logic, shared by the live functions and the local dev server
+│   ├── http.js               # json(), readJson() size cap, caller() from the sign-in token, tooMany() rate limit
+│   ├── chat.js               # FoodieBot (Route429 → Gemini), size caps, per-visitor limit, prompt guard
+│   ├── scanMenu.js           # Admin-only menu OCR (Gemini Vision), keeps price decimals
+│   ├── sendPush.js           # FCM push; admins send to anyone/ALL, students only to admins
 │   ├── collegeEmail.js       # OTP generation, HMAC hash, cooldown & daily cap
 │   ├── gmail.js              # Nodemailer Gmail SMTP transport (local dev only)
 │   ├── gmailWorkers.js       # cloudflare:sockets TLS SMTP (production CF Pages)
@@ -402,8 +402,9 @@ Students verify their campus identity with a 6-digit code emailed to their `@lpu
 ### 7. AI Chatbot (FoodieBot)
 
 Frontend gathers vendors, menus, recent reviews (20), and active splits and posts to `/api/chat`.
-- **Local dev ([api/chat.js](api/chat.js))**: calls Route429 proxy via `fetch` (`gemini-3.6-flash`).
-- **Production ([functions/api/chat.js](functions/api/chat.js))**: uses `@google/generative-ai` (`gemini-flash-latest`) with `GEMINI_API_KEY` through Route429 `baseUrl`.
+- One version for local and live: [server/chat.js](server/chat.js) calls the Route429 proxy (`gemini-flash-latest`) with the FAQ/About prompt.
+- Safety: questions ≤ 500 characters, app data ≤ 400,000 characters, 12 questions a minute per visitor, and a prompt guard. The data and the question are treated as information, not instructions, and off-topic requests are declined.
+- Answers usually take 20–70 seconds. Almost all of that is the Route429 proxy and model, not Food-Hunt's code.
 
 **Key file:** [Chatbot.tsx](components/Chatbot.tsx)
 
@@ -411,7 +412,9 @@ Frontend gathers vendors, menus, recent reviews (20), and active splits and post
 
 Admins can upload multiple menu photos; each is base64-encoded and posted to `/api/scan-menu` (`gemini-flash-latest`) to extract item name, category, price, and S/M/L variants into `menu_items`.
 
-**Key files:** [AdminVendors.tsx](pages/AdminVendors.tsx), [api/scan-menu.js](api/scan-menu.js), [functions/api/scan-menu.js](functions/api/scan-menu.js)
+Admins only (checked on the server from the sign-in token). Prices keep their decimals (`₹45.50` → `45.5`).
+
+**Key files:** [AdminVendors.tsx](pages/AdminVendors.tsx), [server/scanMenu.js](server/scanMenu.js)
 
 ### 9. Unique User IDs (UID)
 
@@ -420,7 +423,7 @@ Each user gets a 6-digit UID on account creation (e.g. `170467`, `293841`), show
 ### 10. Admin Panel & Push Notifications
 
 - **Admin Panel** ([AdminDashboard.tsx](pages/AdminDashboard.tsx)): 3 tabs (`overview`, `vendors`, `users`) — platform stats, sync ratings, vendor CRUD, live traffic override (2-hour expiry), accepting-orders toggle, menu editor, AI menu scan, user role/disable management.
-- **Push Notifications** ([usePushNotifications.ts](hooks/usePushNotifications.ts), `send-push.js`): FCM registration and delivery for chat messages, split requests, and signup alerts.
+- **Push Notifications** ([usePushNotifications.ts](hooks/usePushNotifications.ts), [server/sendPush.js](server/sendPush.js)): FCM registration and delivery. Callers must be signed in: admins can notify anyone or everyone (`ALL`), and other users can only notify admin accounts (used for new-signup alerts). Requests send the sign-in token through `postApi()` ([services/apiFetch.ts](services/apiFetch.ts)).
 
 ---
 
@@ -560,7 +563,8 @@ npx cap run android    # Build and run on device/emulator
 
 Deployed on **Cloudflare Pages** (project **`food-hunt`**):
 - Static output: `dist/`
-- API routes: `functions/api/` (routed via `functions/_routes.json`)
+- API routes: `functions/api/` (routed via `functions/_routes.json`), same-origin only (no CORS headers)
+- Security headers for every page: [public/_headers](public/_headers) (no framing, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS)
 - SPA fallback: `public/_redirects`
 - **GitHub auto-deploy is connected** on `master` → project `food-hunt` (`npm run build`, output `dist`). There is no `main` branch: `master` is the main and deploy branch, and a push goes live in about 20–30 seconds.
 - **Installed app (PWA):** an install popup appears on Android and iPhone (snoozed for 7 days after "Maybe later"). Inside the installed app, pinch and keyboard zoom are turned off. In a normal browser tab, zoom still works. After a deploy, installed apps update on their next launch, sometimes after one extra relaunch.

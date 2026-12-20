@@ -67,154 +67,38 @@ export default defineConfig(({ mode }) => {
       {
         name: 'api-middleware',
         configureServer(server) {
-          server.middlewares.use('/api/chat', async (req, res, next) => {
-            try {
-              // Lazy load the handler to ensure env is ready
-              const handler = (await import('./api/chat.js')).default;
-
-              // Simple body parser
-              const buffers = [];
-              for await (const chunk of req) {
-                buffers.push(chunk);
+          // FoodieBot, push notifications and the menu scanner run the same code as the live
+          // Cloudflare functions (server/*.js), so local and live can't drift apart
+          const toRequest = async (req: any) => {
+            const chunks: Buffer[] = [];
+            for await (const chunk of req) chunks.push(chunk);
+            return new Request('http://localhost' + req.originalUrl, {
+              method: req.method,
+              headers: { Authorization: req.headers.authorization || '', 'Content-Type': 'application/json' },
+              body: chunks.length ? Buffer.concat(chunks) : undefined,
+            });
+          };
+          const send = async (res: any, answer: Response) => {
+            res.statusCode = answer.status;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(await answer.text());
+          };
+          const routes: Record<string, () => Promise<(request: Request, env: any) => Promise<Response>>> = {
+            '/api/chat': async () => (await import('./server/chat.js')).handleChat,
+            '/api/send-push': async () => (await import('./server/sendPush.js')).handleSendPush,
+            '/api/scan-menu': async () => (await import('./server/scanMenu.js')).handleScanMenu,
+          };
+          for (const [path, load] of Object.entries(routes)) {
+            server.middlewares.use(path, async (req, res) => {
+              try {
+                await send(res, await (await load())(await toRequest(req), process.env));
+              } catch (error) {
+                console.error(`${path} failed:`, error);
+                res.statusCode = 500;
+                res.end(JSON.stringify({ error: 'Internal Server Error' }));
               }
-              const data = Buffer.concat(buffers).toString();
-
-              if (data) {
-                try {
-                  // @ts-ignore
-                  req.body = JSON.parse(data);
-                } catch (e) {
-                  console.error('Failed to parse JSON body', e);
-                  res.statusCode = 400;
-                  res.end(JSON.stringify({ error: 'Invalid JSON' }));
-                  return;
-                }
-              } else {
-                // @ts-ignore
-                req.body = {};
-              }
-
-              // Shim Vercel/Express methods
-              // @ts-ignore
-              res.status = (code) => {
-                res.statusCode = code;
-                return res;
-              };
-              // @ts-ignore
-              res.json = (data) => {
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify(data));
-                return res;
-              };
-
-              // @ts-ignore
-              await handler(req, res);
-            } catch (error) {
-              console.error('Middleware Error:', error);
-              res.statusCode = 500;
-              res.end(JSON.stringify({ error: 'Internal Server Error' }));
-            }
-          });
-
-          // Middleware for /api/send-push
-          server.middlewares.use('/api/send-push', async (req, res, next) => {
-            try {
-              // Lazy load the handler to ensure env is ready
-              const handler = (await import('./api/send-push.js')).default;
-
-              // Simple body parser
-              const buffers = [];
-              for await (const chunk of req) {
-                buffers.push(chunk);
-              }
-              const data = Buffer.concat(buffers).toString();
-
-              if (data) {
-                try {
-                  // @ts-ignore
-                  req.body = JSON.parse(data);
-                } catch (e) {
-                  console.error('Failed to parse JSON body', e);
-                  res.statusCode = 400;
-                  res.end(JSON.stringify({ error: 'Invalid JSON' }));
-                  return;
-                }
-              } else {
-                // @ts-ignore
-                req.body = {};
-              }
-
-              // Shim Vercel/Express methods
-              // @ts-ignore
-              res.status = (code) => {
-                res.statusCode = code;
-                return res;
-              };
-              // @ts-ignore
-              res.json = (data) => {
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify(data));
-                return res;
-              };
-
-              // @ts-ignore
-              await handler(req, res);
-            } catch (error) {
-              console.error('Middleware Error:', error);
-              res.statusCode = 500;
-              res.end(JSON.stringify({ error: 'Internal Server Error' + error.message }));
-            }
-          });
-
-          // Middleware for /api/scan-menu
-          server.middlewares.use('/api/scan-menu', async (req, res, next) => {
-            try {
-              // Lazy load the handler to ensure env is ready
-              const handler = (await import('./api/scan-menu.js')).default;
-
-              // Simple body parser
-              const buffers = [];
-              for await (const chunk of req) {
-                buffers.push(chunk);
-              }
-              const data = Buffer.concat(buffers).toString();
-
-              if (data) {
-                try {
-                  // @ts-ignore
-                  req.body = JSON.parse(data);
-                } catch (e) {
-                  console.error('Failed to parse JSON body', e);
-                  res.statusCode = 400;
-                  res.end(JSON.stringify({ error: 'Invalid JSON' }));
-                  return;
-                }
-              } else {
-                // @ts-ignore
-                req.body = {};
-              }
-
-              // Shim Vercel/Express methods
-              // @ts-ignore
-              res.status = (code) => {
-                res.statusCode = code;
-                return res;
-              };
-              // @ts-ignore
-              res.json = (data) => {
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify(data));
-                return res;
-              };
-
-              // @ts-ignore
-              await handler(req, res);
-            } catch (error) {
-              console.error('Middleware Error:', error);
-              res.statusCode = 500;
-              res.end(JSON.stringify({ error: 'Internal Server Error: ' + error.message }));
-            }
-          });
+            });
+          }
 
           // /api/college-email/send and /verify run the same code as the live Cloudflare functions.
           // Without GMAIL_USER and GMAIL_APP_PASSWORD, the code is printed in this terminal instead of emailed.

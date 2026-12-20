@@ -4,10 +4,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Camera, Star } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/mockDatabase';
+import { postApi } from '../services/apiFetch';
 import { UserRole, Vendor, MenuItem, TrafficLevel } from '../types';
 import { PageLoading } from '../components/ui/LoadingSpinner';
 import ImageUpload from '../components/ui/ImageUpload';
 import { deleteImage } from '../utils/uploadImage';
+import { webUrl } from '../utils/safeUrl';
 import Modal from '../components/ui/Modal';
 import ConfirmationModal from '../components/ui/ConfirmationModal';
 import { Area, Choice, Field } from '../components/ui/Field';
@@ -179,14 +181,7 @@ const AdminVendors: React.FC = () => {
         try {
           const base64String = await readFileAsBase64(file);
 
-          const response = await fetch('/api/scan-menu', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              imageBase64: base64String,
-              mimeType: file.type
-            })
-          });
+          const response = await postApi('/api/scan-menu', { imageBase64: base64String, mimeType: file.type });
 
           const data = await response.json();
 
@@ -402,6 +397,7 @@ const AdminVendors: React.FC = () => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentVendor.name?.trim() || !place(currentVendor.location)) { notify.bad('A stall needs a name and a place.'); return; }
+    if (currentVendor.maps_url?.trim() && !webUrl(currentVendor.maps_url)) { notify.bad('The map link has to start with https://'); return; }
 
     // Stray spaces used to create two versions of the same place
     const tidy = { ...currentVendor, name: currentVendor.name.trim(), location: place(currentVendor.location) };

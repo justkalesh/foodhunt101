@@ -8,6 +8,11 @@ export const generateBotResponse = async (userMessage: string, contextData: stri
       body: JSON.stringify({ userMessage, contextData }),
     });
 
+    // Too many questions, or too long: the server explains, so pass that on
+    if (response.status === 429 || response.status === 400) {
+      const data = await response.json().catch(() => ({}));
+      return data.error || 'Give me a minute and ask again.';
+    }
     if (!response.ok) {
       throw new Error(`Server returned ${response.status}`);
     }

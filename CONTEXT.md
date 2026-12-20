@@ -42,24 +42,24 @@ Food-Hunt is a full-stack web application (with Android hybrid support via Capac
 
 ```text
 Food-hunt-master/
-├── api/                         # Local dev serverless handlers (Vite middleware)
-│   ├── chat.js                  # FoodieBot endpoint (Route429 fetch, gemini-3.6-flash)
-│   ├── scan-menu.js             # Menu image OCR (Gemini Vision, gemini-flash-latest)
-│   └── send-push.js             # Push notification sender (FCM via firebase-admin)
-├── functions/                   # Cloudflare Pages Functions (production)
-│   ├── _routes.json             # CF Pages routing config (/api/*)
+├── functions/                # Cloudflare Pages Functions (thin wrappers around server/*.js)
+│   ├── _routes.json          # Routing config (/api/*)
 │   └── api/
-│       ├── chat.js              # Production chatbot endpoint (@google/generative-ai)
-│       ├── scan-menu.js         # Production menu OCR endpoint
-│       ├── send-push.js         # Production push notification sender
+│       ├── chat.js           # → server/chat.js
+│       ├── scan-menu.js      # → server/scanMenu.js
+│       ├── send-push.js      # → server/sendPush.js
 │       └── college-email/
-│           ├── send.js          # POST /api/college-email/send (uses server/gmailWorkers.js)
-│           └── verify.js        # POST /api/college-email/verify
-├── server/                      # Shared server-side modules (dev + CF Pages)
-│   ├── collegeEmail.js          # @lpu.in OTP logic, HMAC hashing, rate & daily caps
-│   ├── gmail.js                 # Nodemailer Gmail SMTP sender (local Vite dev only)
-│   ├── gmailWorkers.js          # cloudflare:sockets TLS SMTP sender (production CF Pages)
-│   └── switches.js              # Shared feature flags (LPU_VERIFICATION_ON)
+│           ├── send.js       # Send @lpu.in verification code
+│           └── verify.js     # Verify @lpu.in code
+├── server/                   # All server logic, shared by the live functions and the local dev server
+│   ├── http.js               # json(), readJson() size cap, caller() from the sign-in token, tooMany() rate limit
+│   ├── chat.js               # FoodieBot (Route429 → Gemini), size caps, per-visitor limit, prompt guard
+│   ├── scanMenu.js           # Admin-only menu OCR (Gemini Vision), keeps price decimals
+│   ├── sendPush.js           # FCM push; admins send to anyone/ALL, students only to admins
+│   ├── collegeEmail.js       # OTP generation, HMAC hash, cooldown & daily cap
+│   ├── gmail.js              # Nodemailer Gmail SMTP transport (local dev only)
+│   ├── gmailWorkers.js       # cloudflare:sockets TLS SMTP (production CF Pages)
+│   └── switches.js           # Shared feature flags (LPU_VERIFICATION_ON)
 ├── components/
 │   ├── Band.tsx                 # Coloured top band + Reading layout wrapper
 │   ├── Chatbot.tsx              # Floating FoodieBot widget
@@ -186,7 +186,7 @@ Variable names referenced in code (never commit values):
 | `VITE_SUPABASE_URL` | Client + server | Supabase project URL (`SUPABASE_URL` fallback checked in some server code) |
 | `VITE_SUPABASE_KEY` | Client + server | Supabase anon/public key (`VITE_SUPABASE_ANON_KEY` fallback in some server code) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server only | Supabase service role key (push + college email verification) |
-| `GEMINI_API_KEY` | Server only | Google Gemini API key (`functions/api/chat.js`, `scan-menu.js`) |
+| `GEMINI_API_KEY` | Server only | Google Gemini API key (`server/scanMenu.js`; also sent to the Route429 proxy by `server/chat.js`) |
 | `GMAIL_USER` | Server only | Gmail sender address for `@lpu.in` OTP emails |
 | `GMAIL_APP_PASSWORD` | Server only | Gmail app password for SMTP (`smtp.gmail.com:465`) |
 | `SHOW_CODES` | Dev only | Set to `true` in Vite middleware to log OTP codes / SMTP responses locally |
@@ -236,8 +236,9 @@ npx cap run android
 ## Key Architectural Decisions
 
 1. **Flat source layout** — All source files live at the repo root (`@` maps to `.`).
-2. **Dual API layer (dev vs production)** — Local dev uses Vite middleware (`api/*.js` + `server/collegeEmail.js` directly); production uses Cloudflare Pages Functions (`functions/api/*`).
-   - *Known drift:* `api/chat.js` uses plain `fetch` to Route429 (`gemini-3.6-flash`, includes FAQ/About/Building It Live context, no `GEMINI_API_KEY` check), while `functions/api/chat.js` uses `@google/generative-ai` (`gemini-flash-latest`, requires `GEMINI_API_KEY`, lacks the updated FAQ/About prompt).
+2. **One server layer for dev and production** — All server logic lives in `server/*.js`. `functions/api/*.js` are thin Cloudflare wrappers, and `vite.config.ts` turns local requests into `Request` objects and calls the same handlers. The old `api/*.js` dev copies, which had drifted from production, were removed in Batch 3.
+   - Server routes find the caller from the `Authorization: Bearer <access token>` header (`caller()` in `server/http.js`), never from the body. The app sends it through `postApi()` (`services/apiFetch.ts`).
+   - Routes are same-origin only (no CORS headers). `tooMany()` is a per-instance rate limit, a first line of defence only. The real limit should be a Cloudflare WAF rate-limiting rule on `/api/*`.
 3. **Supabase as primary backend** — PostgreSQL + RLS, Auth (email/password + Google OAuth), Realtime (chat + vendor updates), Storage (`images` bucket).
 4. **Firebase for push notifications only** — Firestore rules and Data Connect files are legacy configs; app data lives in Supabase.
 5. **Offline-first caching** — `QueryClient` uses `networkMode: 'offlineFirst'`, `staleTime: 5m`, `gcTime: 30m`, `retry: 1`, `refetchOnWindowFocus: true`. `OfflineBanner` displays offline state.
@@ -312,9 +313,24 @@ Consolidated base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) (UUID
   - Join requests hidden from the asker until the host accepts: **app-layer only** (Option A), and earlier chats stay visible. `hiddenUntilAccepted()` in `mockDatabase.ts` filters `getInbox` (and therefore `useUnread`) and `getConversation(id, viewerId)`. The host sees everything straight away. No migration was needed. The database still lets the asker read these rows.
   - Date and Time stack on phones narrower than 360px so the date isn't cut off.
   - Tests: `tests/search.test.ts`, `tests/join_request_hiding.test.ts` (29 tests in total).
-- **Batch 3 (Security):** Injection protection across all inputs + `ilike` escaping + URL scheme validation; `public/_headers` (clickjacking / CSP `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`); forgot-password & CSRF/CORS audit; JWT & auth enforcement on `/api/send-push` and `/api/scan-menu` (currently no auth/admin check); rate limiting & prompt hardening on `/api/chat`; reconcile `api/chat.js` vs `functions/api/chat.js`.
+- **Batch 3 (Security): done (20 Dec).**
+  - `/api/send-push`: signed-in only. Admins can notify anyone or `ALL`, students only admin accounts. Title ≤ 80 and body ≤ 300 characters, plus a per-caller limit.
+  - `/api/scan-menu`: admins only, with an image size cap and a MIME allowlist. The decimal bug is fixed.
+  - `/api/chat`: size caps, 12 questions a minute per visitor, and a prompt guard (system instruction, `<data>` block that can't be closed early, off-topic refusal). It runs on one shared version.
+  - CORS `*` removed.
+  - `public/_headers` added.
+  - User search: `ilike` wildcards escaped (`literalLike`). Before, typing `%` matched any user.
+  - Map and menu-photo links must be http(s) (`webUrl`), and admins can't save a non-https map link.
+  - Error responses no longer leak internal details.
+  - Tests: `tests/server_routes.test.ts`.
+  - **Reviewed and left as is:** password reset (Supabase sends the email and redirects to `https://food-hunt.app`). Cross-site request forgery doesn't apply, because the API uses bearer tokens, not cookies.
+  - **Still open:**
+    - Add a Cloudflare WAF rate-limiting rule for `/api/*` in the dashboard.
+    - The **Route429 proxy URL is in this public repo**, so anyone can use it, and the Gemini key behind it. Lock the proxy in the Route429 project, for example with a shared secret header.
+    - FoodieBot answers take 20–70 seconds because of the proxy and model.
+    - `firebase-admin` is now unused in `package.json`.
 - **Batch 4 (Features):** Public read-only vendor API / proxy with caching & rate limits; first-visit walkthrough tutorial.
-- **Known bugs noted (not yet fixed):** `scan-menu.js` strips decimals from prices (`45.50` → `4550`); `mockDatabase.ts` review `+5` loyalty points reverted by trigger `006`/`008`; `mockDatabase.ts` calls `supabase.auth.admin.createUser` in browser; `getReviews` does not join reviewer names; `AdminDashboard` "Active vendors" counts inactive rows; `public/_redirects` `/* /index.html 200` emits harmless infinite-loop warning on Cloudflare; stale `package.json` `deploy` project name (`foodhunt101`); stale `PrivacyPolicy.tsx`, `TermsAndConditions.tsx`, `public/sitemap.xml`; optional `index.html` preloader `"Finding lunch…"` not yet time-aware.
+- **Known bugs noted (not yet fixed):** `mockDatabase.ts` review `+5` loyalty points reverted by trigger `006`/`008`; `mockDatabase.ts` calls `supabase.auth.admin.createUser` in browser; `getReviews` does not join reviewer names; `AdminDashboard` "Active vendors" counts inactive rows; `public/_redirects` `/* /index.html 200` emits harmless infinite-loop warning on Cloudflare; stale `package.json` `deploy` project name (`foodhunt101`); stale `PrivacyPolicy.tsx`, `TermsAndConditions.tsx`, `public/sitemap.xml`; optional `index.html` preloader `"Finding lunch…"` not yet time-aware.
 
 ---
 
