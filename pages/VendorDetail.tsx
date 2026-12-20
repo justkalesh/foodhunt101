@@ -250,7 +250,7 @@ const VendorDetail: React.FC = () => {
                             {phone && <a href={`tel:${phone}`}><Phone aria-hidden="true" />{phone}</a>}
                             {vendor.maps_url && <button onClick={handleOpenMap}><MapPin aria-hidden="true" />Maps</button>}
                             {photos.length > 0 && <button onClick={() => setShowPhotos(true)}><Images aria-hidden="true" />Photos ({photos.length})</button>}
-                            <button onClick={handleShare}><Share2 aria-hidden="true" />Share</button>
+                            <button className="only" onClick={handleShare} aria-label="Share this stall" title="Share"><Share2 aria-hidden="true" /></button>
                         </div>
                     </div>
                     <VendorFace vendor={vendor} eager />

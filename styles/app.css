@@ -388,3 +388,6 @@ h1.named, h2.named, b.named { display: flex; } h1.named .vbadge { width: .62em; 
 
 /* Very narrow phones: Date and Time each get the full width, so the date isn't cut off */
 @media (max-width: 359px) { .two:has(input[type=date]) { grid-template-columns: minmax(0, 1fr); } }
+/* Icon-only chip (Share on a stall page): a square the same height as the others */
+.chips .only { justify-content: center; width: 48px; padding: 0 !important; } .chips .only svg { transform: none; }
+@media (max-width: 760px) { .shop .acts { gap: 6px; } .shop .acts > :not(.only) { padding-inline: 10px; } }
