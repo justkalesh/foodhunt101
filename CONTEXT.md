@@ -210,7 +210,7 @@ Variable names referenced in code (never commit values):
 npm run dev       # Start Vite dev server (port 3000, bound to 0.0.0.0)
 npm run build     # Production build → dist/
 npm run preview   # Preview dist/ locally
-npx vitest run    # Run unit tests (tests/college_email.test.ts, tests/split_limit.test.ts)
+npx vitest run    # Run unit tests (5 files, 29 tests: college_email, gmail_workers, split_limit, search, join_request_hiding)
 ```
 
 ### Deployment (Cloudflare Pages)
@@ -255,6 +255,9 @@ npx cap run android
 8. **Signed-out tab lock** — Opening `/inbox` or `/profile` while signed out (or disabled) renders `<Login stay />` in place instead of redirecting (commit `52fc841`).
 9. **Chat deletion on split decline/leave** — Declining a join request deletes the conversation for both users. Confirmed as **intended behavior**.
 10. **PWA install prompt** — `useInstallPrompt` listens for `beforeinstallprompt` at module load and detects iOS/Android/in-app browsers. Dismissal snoozes for **7 days** in `localStorage` (`fh_install_dismissed_at`).
+11. **No zoom in the installed app only** — An inline script in `index.html`, run before the first paint, detects the installed app: a `display-mode` of `standalone`, `fullscreen`, `minimal-ui` or `window-controls-overlay`, iOS `navigator.standalone`, or the Capacitor app. It then adds `html.app` and switches the viewport to `maximum-scale=1, user-scalable=no`. It blocks iOS `gesturestart`/`gesturechange`, two-finger `touchmove`, Ctrl/⌘ + wheel and trackpad pinch, and Ctrl/⌘ with `+` `−` `0`. CSS sets `html.app, html.app body { touch-action: pan-x pan-y; }`. **Normal browser tabs keep zoom on purpose** (accessibility), with `touch-action: manipulation` stopping only double-tap zoom. Android's "Force enable zoom" accessibility setting still overrides it, as intended.
+12. **Split requests respond instantly** — `MealSplits.tsx` changes the **Ask to join** / **Withdraw** button and shows a toast straight away. Saving runs in the background through a per-split queue (`inTurn`), so a quick Ask then Withdraw always runs in order. If a save fails, the button switches back and an error toast shows. Request IDs are kept in a ref (`requestIds`), so Withdraw needs no lookup, and the feed is not reloaded after either action. `myRequests` holds **pending** requests only.
+13. **Join requests hidden from the asker until accepted** — App-layer only: `hiddenUntilAccepted()` in `mockDatabase.ts` filters `getInbox` (and `useUnread`) and `getConversation(id, viewerId)`. Earlier chats between the two users stay visible, minus the request message.
 
 ---
 
@@ -280,22 +283,29 @@ Consolidated base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) (UUID
 
 ## Recent Changes & Current State
 
-### Last committed (`52fc841`)
-- Fixed mobile signed-out `/inbox` and `/profile` redirect glitch by rendering `<Login stay />` in place. Deployed manually to Cloudflare Pages project `food-hunt`.
+### Latest (deployed 20 Dec; `master` at `45ba080`)
+- **Batch 2 (`66bcaee`):** menu photo album fix, forgiving search, verified badge alignment, and join requests hidden until accepted. Details are in *Queued / Open Work → Batch 2* below.
+- **Share button (`cd32e23`):** Share on stall pages is a 48×48 icon-only chip (`.chips .only`, `aria-label="Share this stall"`). On phones the action chips use a 6px gap and 10px side padding, so Phone, Photos and Share fit on one row at 375px. At 320px the row still scrolls sideways.
+- **Installed-app zoom lock (`903c7af`):** see Key Architectural Decision 11.
+- **Instant Ask to join / Withdraw (`45ba080`):** see Key Architectural Decision 12. The data layer also makes fewer and parallel calls:
+  - `requestJoin` runs the rate-limit count, split lookup and already-joined check together. It fetches the existing-chat check and both users' names together, with one `in()` query. It saves the request message and the chat-preview update together.
+  - `cancelRequest` dropped a redundant fetch of the request.
+- **Unit tests:** 5 files, 29 tests passing.
+- **Earlier (`52fc841`):** signed-out `/inbox` and `/profile` render `<Login stay />` in place instead of redirecting.
 
 ### Deployed (`79b6595` → `3114067` + email safety fixes)
 - **Batch 1 & Docs (`79b6595`):** `.gitignore` ignores `design-preview/`; `CODE_REVIEW_STATUS.md` removed; `CONTEXT.md`, `DESIGN.md`, `README.md` audited and rewritten; `AboutUs.tsx` updated (`justkalesh@gmail.com`, Building It Live email, `400x400` `public/developer.jpg`); `index.html` JSON-LD & `api/chat.js` updated to `@foodhunt.app` (+ Building It Live info); `server/switches.js` enabled `LPU_VERIFICATION_ON = true`; `CollegeEmailVerification.tsx` mentions Junk / Quarantined emails; `styles/app.css` fixed `date`/`time` overflow, `.two` alignment, hid root vertical scrollbar (`html, body`), and added `touch-action: manipulation`.
 - **Cloudflare-native SMTP (`fb122cb`, `3114067`):** Added `server/gmailWorkers.js` (`cloudflare:sockets`, implicit TLS on `smtp.gmail.com:465`, `AUTH PLAIN`, zero `node:*` imports) + `tests/gmail_workers.test.ts`; wired into `functions/api/college-email/send.js`. Removed `pages_build_output_dir` from `wrangler.toml` so Dashboard `Text` variables (`VITE_*`) continue injecting. **Verified live on `food-hunt.app`** (`send` → `200`, `verify` → `409` duplicate email guard working with `buildingitlive@gmail.com` app password).
 - **Email reliability polish (`5413e51`):** `server/collegeEmail.js` decrements `sends` on any failed send (prevents false `429` lockout) and returns `503` instead of `502` (prevents Cloudflare from replacing JSON error text with its HTML 502 page). `server/gmailWorkers.js` strips accidental surrounding quotes from copied `.env` credentials.
-- **Unit tests (`npx vitest run`):** 3 files, 19 tests passing.
+- **Unit tests (`npx vitest run`) at that point:** 3 files, 19 tests passing. *(Now 5 files, 29 tests.)*
 
 ### Time-aware hero & tagline wrapping (`832bfdf`)
 - `pages/Home.tsx` — hero meal word changes by local browser hour (`breakfast` 5–10, `lunch` 11–15, `a snack` 16–18, `dinner` 19–22, `a late bite` 23–4); wrapped `{meal}` and `for ₹{budget}?` in `<span className="keep">`.
 - `styles/app.css` — added `.keep { white-space: nowrap; }` (resets below `300px`), `.hero .giant { line-height: .92 }`, and tuned `.giant` scale across desktop (`clamp(58px, 8.8vw, 148px)`) and mobile (`clamp(46px, 15.5vw, 108px)`) so every tagline wraps cleanly from `320px` up (`AboutUs`, `Home`, `Gate`).
 
 ### Queued / Open Work
-- **Immediate checks:** Phone Wi-Fi preview (likely campus Wi-Fi client isolation on `10.36.101.77/20` or Windows Firewall blocking port 3000), `/about` visual check for new `developer.jpg` (`brightness(1.5)` / `aspect-ratio: 4/5`), DevTools check of updated `.giant` taglines at `320px` / `768px` / `1440px`, and **PWA zoom still persists** (current `touch-action: manipulation` only stops double-tap zoom, NOT pinch-zoom — Option B needed: `maximum-scale=1.0, user-scalable=no` + `touch-action: pan-x pan-y` + iOS `gesturestart`/`gesturechange` guard, accessibility trade-off noted).
-- **Batch 2 (UI, Search & Verification Polish): done (20 Dec, not yet deployed).**
+- **Immediate checks:** Phone Wi-Fi preview (likely campus Wi-Fi client isolation on `10.36.101.77/20` or Windows Firewall blocking port 3000), `/about` visual check for new `developer.jpg` (`brightness(1.5)` / `aspect-ratio: 4/5`), DevTools check of updated `.giant` taglines at `320px` / `768px` / `1440px`. Test on real phones: the installed-app zoom lock, join-request hiding with two real accounts, and an admin replacing a vendor photo and saving. Decide whether to keep the hidden desktop scrollbar.
+- **Batch 2 (UI, Search & Verification Polish): done and deployed (`66bcaee`, 20 Dec).**
   - Menu photo album: a plain flex column (`.album`) instead of the dialog grid, which made tall photos overlap on phones. Tap a photo to open it full size, and broken photos are hidden. `ImageUpload` no longer deletes Storage files itself. `AdminVendors` deletes replaced or removed pictures only after a successful save, and `Profile` deletes the old photo only after saving.
   - Forgiving search on `VendorList` (`utils/search.ts`): word starts and small typos match, results are ranked by match (names first), a grey completion appears inside the box (`.suggest`; tap it, or press Tab or →, to use it), and "Did you mean …?" shows when nothing matches. Note: `.ghost` is the Picker's hidden `<select>`, so don't reuse that class name.
   - Verified badges: `VerifiedBadge` scales with the text (`.vbadge`), and `.named` keeps it centred beside the name and outside `.cut`. Profile `h1`. Split heading tick for verified hosts. Corner "sticker" badges on seats for every verified member (`verifiedMembers`). Inbox rows and header use `c.participants` instead of `id.split('_')`, and a chat opened from search or `?userId=` has its badge checked too.

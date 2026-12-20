@@ -135,6 +135,8 @@ Food-hunt-master/
 ├── tests/
 │   ├── college_email.test.ts # @lpu.in OTP verification unit tests
 │   ├── gmail_workers.test.ts # cloudflare:sockets SMTP sender tests
+│   ├── join_request_hiding.test.ts # Join requests hidden from the asker until accepted
+│   ├── search.test.ts        # Forgiving vendor search (typos, completions, corrections)
 │   └── split_limit.test.ts   # Split request rate-limit tests
 ├── public/                   # Icons, developer.jpg, SW, _redirects, robots/sitemap
 ├── dataconnect/              # Legacy Firebase Data Connect config (unused)
@@ -336,6 +338,8 @@ flowchart TD
 
 ### 2. Vendor Discovery
 
+Search is forgiving (`utils/search.ts`): it matches word starts and small typos (for example "panner" finds paneer), and ranks stall names first. A grey suggestion completes what you're typing (tap it, or press Tab or →), and "Did you mean …?" appears when nothing matches.
+
 Filter by search (stall name, cuisine, origin, menu dishes), max meal price, campus place, origin (`North`, `South`, `West`, `Chinese`, `Indo-Chinese`, `Other`), and hidden gems.
 
 Sort options: `Our picks`, `Nearest to me`, `Cheapest meal`, `Priciest meal`, `Best rated`, `Lowest rated`, `Least busy`.
@@ -344,7 +348,8 @@ Sort options: `Our picks`, `Nearest to me`, `Cheapest meal`, `Priciest meal`, `B
 
 ### 3. Vendor Details, Menu Plate & Reviews
 
-- Contact number, Google Maps link, menu photo modal, share action, live/usual traffic indicator.
+- Contact number, Google Maps link, menu photo album (one captioned photo per row, tap to open full size), icon-only share button, live/usual traffic indicator.
+- Admin photo edits only delete replaced or removed Storage files **after** the vendor is saved, so cancelling never leaves a broken picture.
 - Multi-column menu board grouped by category with S/M/L/XL variants, stall's pick badge, and checkbox plate totalizer that prefills a meal split.
 - Star reviews (1–5) and text review submission. *(Note: `mockDatabase.ts` attempts to award `+5` loyalty points on review, but the `protect_user_sensitive_columns` DB trigger in migrations `006`/`008` currently reverts client updates to `loyalty_points` for non-admins.)*
 
@@ -368,6 +373,9 @@ flowchart TD
 ```
 
 **Key file:** [MealSplits.tsx](pages/MealSplits.tsx)
+- **Ask to join** and **Withdraw** respond instantly. Saving happens in the background, in order for each split, and the button switches back if a save fails.
+- The person who asked can't see the request's chat, its unread count or its search result until the host accepts. Earlier chats stay visible. This is done in the app only, by `hiddenUntilAccepted()`.
+- Splits are anonymous: seats show Host / Taken / You / Open. Verified members get a badge on their seat, and a verified host gets a tick before the dish title.
 - Rate limit: 5 join requests per 3-hour slot (`getRateLimitSlot()`).
 - Time conflict: blocks creating a split within 4 hours of another open split you joined.
 - Accept sends: `"Hey! Great news 🎉 I'd be delighted to have you join my split for {dish_name}! See you there! 🍕"`
@@ -554,7 +562,9 @@ Deployed on **Cloudflare Pages** (project **`food-hunt`**):
 - Static output: `dist/`
 - API routes: `functions/api/` (routed via `functions/_routes.json`)
 - SPA fallback: `public/_redirects`
-- **GitHub auto-deploy is connected** on `master` → project `food-hunt` (`npm run build`, output `dist`). Manual fallback:
+- **GitHub auto-deploy is connected** on `master` → project `food-hunt` (`npm run build`, output `dist`). There is no `main` branch: `master` is the main and deploy branch, and a push goes live in about 20–30 seconds.
+- **Installed app (PWA):** an install popup appears on Android and iPhone (snoozed for 7 days after "Maybe later"). Inside the installed app, pinch and keyboard zoom are turned off. In a normal browser tab, zoom still works. After a deploy, installed apps update on their next launch, sometimes after one extra relaunch.
+- Manual fallback:
 
 ```bash
 npm run build && npx wrangler pages deploy dist --project-name food-hunt --branch master
