@@ -391,3 +391,5 @@ h1.named, h2.named, b.named { display: flex; } h1.named .vbadge { width: .62em; 
 /* Icon-only chip (Share on a stall page): a square the same height as the others */
 .chips .only { justify-content: center; width: 48px; padding: 0 !important; } .chips .only svg { transform: none; }
 @media (max-width: 760px) { .shop .acts { gap: 6px; } .shop .acts > :not(.only) { padding-inline: 10px; } }
+/* Installed app (html.app, set in index.html): only scrolling, no pinch or double-tap zoom */
+html.app, html.app body { touch-action: pan-x pan-y; }

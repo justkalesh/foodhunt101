@@ -4,6 +4,31 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <script>
+    // Installed app only (home-screen PWA, desktop app window or the Android app): no pinch or
+    // keyboard zoom, so it feels like an app. In a normal browser tab zoom keeps working, for
+    // anyone who needs bigger text.
+    (function () {
+      var installed = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(function (m) {
+        return window.matchMedia('(display-mode: ' + m + ')').matches;
+      }) || navigator.standalone === true || !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+      if (!installed) return;
+      document.documentElement.classList.add('app');
+      document.querySelector('meta[name=viewport]').setAttribute('content',
+        'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+      var stop = function (e) { e.preventDefault(); };
+      var opts = { passive: false };
+      // iPhone ignores user-scalable=no, so stop its pinch gestures directly
+      document.addEventListener('gesturestart', stop, opts);
+      document.addEventListener('gesturechange', stop, opts);
+      document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) e.preventDefault(); }, opts);
+      // Desktop app window: Ctrl/⌘ + scroll, trackpad pinch, and Ctrl/⌘ with + − 0
+      document.addEventListener('wheel', function (e) { if (e.ctrlKey || e.metaKey) e.preventDefault(); }, opts);
+      document.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && ['+', '=', '-', '_', '0'].indexOf(e.key) > -1) e.preventDefault();
+      });
+    })();
+  </script>
   <title>Food-Hunt — Campus Food Discovery at LPU</title>
   <meta name="description" content="Food-Hunt — Discover campus food vendors, split meals with friends, and save money. The ultimate campus food companion for LPU students." />
   <meta name="theme-color" content="#f97316" />
