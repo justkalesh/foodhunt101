@@ -93,7 +93,7 @@ export const useDishNames = (enabled: boolean) => {
         const { data, error } = await supabase
           .from('menu_items').select('vendor_id, name').eq('is_active', true).order('id').range(from, from + PAGE - 1);
         if (error) throw error;
-        for (const row of data || []) names[row.vendor_id] = `${names[row.vendor_id] || ''} ${row.name}`;
+        for (const row of data || []) names[row.vendor_id] = `${names[row.vendor_id] || ''}\n${row.name}`; // one dish per line
         if (!data || data.length < PAGE) return names;
       }
     },

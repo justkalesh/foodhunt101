@@ -370,3 +370,21 @@ footer .social { display: flex !important; gap: 10px; margin-top: 16px; } footer
 /* Install popup */
 .getapp { display: flex; align-items: center; gap: 16px; } .getapp img { flex: none; width: 84px; height: 84px; border-radius: 16px; background: #fff; border: 2px solid var(--line); } .getapp p { font-size: 19px; }
 .steps { display: grid; gap: 12px; margin: 0; padding: 16px; list-style: none; counter-reset: step; border-radius: var(--r); background: var(--panel); } .steps li { display: flex; gap: 12px; counter-increment: step; } .steps li::before { content: counter(step); flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding-top: 2px; border-radius: var(--r); background: var(--yellow); color: var(--blue); font-weight: 800; } .steps .lucide { width: 20px; height: 20px; vertical-align: -4px; }
+
+/* ===== Batch 2 ===== */
+/* Menu photos: one column, each photo at its own height */
+.album { display: flex; flex-direction: column; gap: 18px; min-width: 0; } .album a { display: block; text-decoration: none; } .album img { display: block; width: 100%; height: auto; border-radius: var(--r); background: var(--panel); } .album span { display: block; margin-top: 6px; color: var(--soft); font-size: 15px; }
+/* Search with a grey suggestion (.suggest; .ghost is the dropdown's hidden select) after the typed text. Tap it, or press Tab or →, to use it. */
+.ghostbox { position: relative; min-width: 0; } .ghostbox input { position: relative; }
+.suggest { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; padding: 4px 14px 2px; border: 2px solid transparent; overflow: hidden; white-space: pre; pointer-events: none; }
+.suggest .typed { visibility: hidden; } .suggest button { padding: 0; border: 0; background: none; color: #8a93b8; font: inherit; white-space: pre; pointer-events: auto; cursor: pointer; }
+.empty .plain { font-size: inherit; }
+/* A name with the verified badge: the badge stays centred beside it and is never cut off */
+.vbadge { flex: none; width: .82em; height: .82em; } svg.vbadge[width] { width: auto; height: auto; }
+.named { display: inline-flex; align-items: center; gap: .22em; max-width: 100%; min-width: 0; vertical-align: bottom; } .named > .cut { min-width: 0; }
+h1.named, h2.named, b.named { display: flex; } h1.named .vbadge { width: .62em; height: .62em; } h2.named .vbadge { width: .72em; height: .72em; }
+.seat.named { display: block; position: relative; overflow: visible; } .seat .vbadge { position: absolute; top: -8px; right: -6px; width: 20px; height: 20px; } /* a sticker in the corner, so narrow seats keep their word */
+.bill h2.named { align-items: center; } .bill h2.named > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Very narrow phones: Date and Time each get the full width, so the date isn't cut off */
+@media (max-width: 359px) { .two:has(input[type=date]) { grid-template-columns: minmax(0, 1fr); } }

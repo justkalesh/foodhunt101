@@ -13,6 +13,7 @@ import { useLocation } from '../contexts/LocationContext';
 import { getEffectiveTrafficConfig } from '../utils/vendorStatus';
 import { buildLocationMap, calculateVendorDistances, formatDistance } from '../utils/location';
 import { many, place, rs } from '../utils/format';
+import { completions, correction, score } from '../utils/search';
 
 type SortBy = 'picks' | 'distance' | 'avg_asc' | 'avg_desc' | 'rating_high' | 'rating_low' | 'quiet';
 const SORTS: [SortBy, string][] = [
@@ -88,14 +89,29 @@ const VendorList: React.FC = () => {
   const high = prices.length ? Math.ceil(Math.max(...prices) / 5) * 5 : 105;
   const max = maxMeal === null || maxMeal >= high ? high : Math.max(low, maxMeal);
 
+  // Forgiving search: word starts and small typos count, and names matter most
+  const matchScore = new Map<string, number>();
+  if (query) for (const v of vendors) matchScore.set(v.id, score(query, { name: v.name, other: `${v.cuisine || ''} ${v.origin_tag || ''}`, dishes: dishes?.[v.id] || '' }));
+  const vocabulary = [
+    ...vendors.map(v => v.name), ...count(v => v.cuisine || ''), ...count(v => v.origin_tag || ''),
+    ...Object.values(dishes || {}).flatMap(list => list.split('\n')).filter(Boolean),
+  ];
+  const ghost = search.length < 30 ? completions(search, vocabulary)[0] || '' : '';
+  const acceptGhost = () => ghost && setSearch(search.trimEnd() === search ? search + ghost : search);
+
   const shown = vendors
     .filter(v =>
-      (!query || `${v.name} ${v.cuisine} ${v.origin_tag} ${dishes?.[v.id] || ''}`.toLowerCase().includes(query)) &&
+      (!query || (matchScore.get(v.id) || 0) > 0) &&
       (max === high || v.avg_price_per_meal <= max) &&
       (!places.length || places.includes(place(v.location))) &&
       (!origins.length || origins.includes(v.origin_tag)) &&
       (!gemsOnly || v.is_featured))
     .sort((a, b) => {
+      // With a search and the default order, best matches come first
+      if (query && sortBy === 'picks') {
+        const diff = (matchScore.get(b.id) || 0) - (matchScore.get(a.id) || 0);
+        if (diff) return diff;
+      }
       switch (sortBy) {
         case 'distance': return km(a) === km(b) ? a.avg_price_per_meal - b.avg_price_per_meal : km(a) - km(b);
         case 'avg_asc': return a.avg_price_per_meal - b.avg_price_per_meal;
@@ -107,6 +123,8 @@ const VendorList: React.FC = () => {
         default: return Number(!!b.is_featured) - Number(!!a.is_featured) || (a.sort_order || 999) - (b.sort_order || 999);
       }
     });
+
+  const fix = query && !shown.length ? correction(search, vocabulary) : null;
 
   const filtersOn = places.length + origins.length + Number(gemsOnly);
   const anyFilter = filtersOn > 0 || !!query || max !== high;
@@ -120,7 +138,20 @@ const VendorList: React.FC = () => {
         <div className="filters">
           <div className="field">
             <label htmlFor="q">Name, dish or cuisine</label>
-            <input id="q" type="search" autoComplete="off" placeholder="Try rolls, juice or chai" value={search} onChange={e => setSearch(e.target.value)} />
+            <div className="ghostbox">
+              <input id="q" type="search" autoComplete="off" spellCheck={false} placeholder="Try rolls, juice or chai" value={search}
+                aria-describedby={ghost ? 'q-ghost' : undefined} onChange={e => setSearch(e.target.value)}
+                onKeyDown={e => {
+                  const atEnd = e.currentTarget.selectionStart === search.length;
+                  if (ghost && atEnd && (e.key === 'Tab' || e.key === 'ArrowRight')) { e.preventDefault(); acceptGhost(); }
+                }} />
+              {ghost && (
+                <div className="suggest" aria-hidden="true">
+                  <span className="typed">{search}</span><button type="button" tabIndex={-1} onClick={acceptGhost}>{ghost}</button>
+                </div>
+              )}
+              {ghost && <span id="q-ghost" className="vh">Suggestion: {search}{ghost}. Press Tab to use it.</span>}
+            </div>
           </div>
           <button className="btn line foldbtn" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>Filters{filtersOn + Number(max !== high) ? ` (${filtersOn + Number(max !== high)})` : ''}</button>
           <div className="field fold">
@@ -161,7 +192,11 @@ const VendorList: React.FC = () => {
         ) : isError ? (
           <div className="empty"><h2 className="mid">We couldn’t load the stalls</h2><p>Check your connection and try again.</p><button className="btn" onClick={() => refetch()}>Try again</button></div>
         ) : (
-          <div className="empty"><h2 className="mid">No stall matches that</h2><p>Try a higher price or a different place.</p><button className="btn" onClick={clear}>Clear filters</button></div>
+          <div className="empty">
+            <h2 className="mid">No stall matches that</h2>
+            {fix ? <p>Did you mean <button className="plain" onClick={() => setSearch(fix)}>{fix}</button>?</p> : <p>Try a higher price or a different place.</p>}
+            <button className="btn" onClick={clear}>Clear filters</button>
+          </div>
         )}
       </div>
     </>

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback } from 'react';
-import { uploadImage, deleteImage } from '../../utils/uploadImage';
+import { uploadImage } from '../../utils/uploadImage';
 
 interface ImageUploadProps {
   currentUrl?: string;
@@ -50,13 +50,8 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
     setPreview(localPreview);
 
     try {
+      // The old file is deleted by the page only after it saves, so cancelling never leaves a broken picture
       const url = await uploadImage(file, folder);
-
-      // Delete old image if replacing
-      if (currentUrl) {
-        await deleteImage(currentUrl);
-      }
-
       onUpload(url);
       setPreview(null);
       URL.revokeObjectURL(localPreview);
@@ -67,7 +62,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
     } finally {
       setUploading(false);
     }
-  }, [folder, currentUrl, onUpload]);
+  }, [folder, onUpload]);
 
   const handleMultipleFiles = useCallback(async (files: File[]) => {
     const validFiles = files.filter(f => f.type.startsWith('image/') && f.size <= 10 * 1024 * 1024);
@@ -123,10 +118,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
     }
   }, [handleFile, handleMultipleFiles, multiple]);
 
-  const handleRemove = async () => {
-    if (currentUrl) {
-      await deleteImage(currentUrl);
-    }
+  const handleRemove = () => {
     onDelete?.();
     setPreview(null);
     setError(null);

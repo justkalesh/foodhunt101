@@ -51,6 +51,7 @@ const VendorDetail: React.FC = () => {
     const menuItems = queriedMenuItems ?? null;
     const [writing, setWriting] = useState(false);
     const [showPhotos, setShowPhotos] = useState(false);
+    const [brokenPhotos, setBrokenPhotos] = useState<string[]>([]);
     const [plate, setPlate] = useState<string[]>([]);
     const [showAll, setShowAll] = useState(false);
     const [view, setView] = useState<'menu' | 'reviews'>('menu');
@@ -369,7 +370,16 @@ const VendorDetail: React.FC = () => {
 
             {showPhotos && (
                 <Modal title={`${vendor.name} menu photos`} wide onClose={() => setShowPhotos(false)}>
-                    {photos.map((url, i) => <img className="shot" key={url} src={url} alt={`Menu photo ${i + 1} of ${photos.length}`} loading={i ? 'lazy' : 'eager'} />)}
+                    {/* A plain column: in the dialog's grid, tall photos overlapped each other on phones */}
+                    <div className="album">
+                        {photos.map((url, i) => brokenPhotos.includes(url) ? null : (
+                            <a key={`${i}-${url}`} href={url} target="_blank" rel="noopener noreferrer">
+                                <img src={url} alt={`Menu photo ${i + 1} of ${photos.length}`} decoding="async" onError={() => setBrokenPhotos(b => [...b, url])} />
+                                <span>Photo {i + 1} of {photos.length}. Tap to open full size.</span>
+                            </a>
+                        ))}
+                        {photos.every(url => brokenPhotos.includes(url)) && <p>These photos couldn’t be loaded. Try again later.</p>}
+                    </div>
                 </Modal>
             )}
 

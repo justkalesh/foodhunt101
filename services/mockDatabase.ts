@@ -37,6 +37,28 @@ const isUserParticipant = async (splitId: string, userId: string): Promise<boole
 };
 
 // Helper to get participant count
+/**
+ * Join requests stay out of sight for the person who asked until the host accepts.
+ * Returns their own pending request messages, and the chats that contain nothing else
+ * (chats the request created). Earlier chats between the two stay visible, minus the request.
+ * This is done in the app only: the database still lets the requester read these rows.
+ */
+export const hiddenUntilAccepted = async (userId: string): Promise<{ messages: Set<string>; chats: Set<string> }> => {
+  const hidden = { messages: new Set<string>(), chats: new Set<string>() };
+  const { data: pending } = await supabase.from('split_join_requests').select('id').eq('requester_id', userId).eq('status', 'pending');
+  if (!pending?.length) return hidden;
+  const { data: asks } = await supabase.from('messages').select('id, conversation_id')
+    .in('request_id', pending.map(r => r.id)).eq('sender_id', userId);
+  for (const m of asks || []) hidden.messages.add(m.id);
+  const chats = [...new Set((asks || []).map(m => m.conversation_id))];
+  await Promise.all(chats.map(async chat => {
+    const { count } = await supabase.from('messages').select('id', { count: 'exact', head: true })
+      .eq('conversation_id', chat).not('id', 'in', `(${[...hidden.messages].join(',')})`);
+    if (!count) hidden.chats.add(chat);
+  }));
+  return hidden;
+};
+
 const getParticipantCount = async (splitId: string): Promise<number> => {
   const { count } = await supabase
     .from('split_participants')
@@ -1150,13 +1172,15 @@ export const api = {
           .order('updated_at', { ascending: false });
 
         if (error) throw error;
-        return { success: true, message: 'Fetched inbox.', data: data as Conversation[] };
+        const hidden = await hiddenUntilAccepted(userId);
+        return { success: true, message: 'Fetched inbox.', data: (data as Conversation[]).filter(c => !hidden.chats.has(c.id)) };
       } catch (error: any) {
         return { success: false, message: error.message };
       }
     },
 
-    getConversation: async (conversationId: string): Promise<GenericResponse<Message[]>> => {
+    /** Messages in a chat. Pass who is reading so their own unanswered join requests stay hidden. */
+    getConversation: async (conversationId: string, viewerId?: string): Promise<GenericResponse<Message[]>> => {
       try {
         const { data, error } = await supabase
           .from('messages')
@@ -1167,7 +1191,8 @@ export const api = {
         if (error) throw error;
 
         // Enrich messages that have a request_id with the actual request status
-        const messages = (data || []) as Message[];
+        const hidden = viewerId ? (await hiddenUntilAccepted(viewerId)).messages : new Set<string>();
+        const messages = ((data || []) as Message[]).filter(m => !hidden.has(m.id));
         const requestIds = messages.filter(m => m.request_id).map(m => m.request_id!);
 
         if (requestIds.length > 0) {
@@ -1339,8 +1364,8 @@ export const api = {
     },
 
     // Alias for getConversation (used by Inbox)
-    getChat: async (conversationId: string): Promise<GenericResponse<Message[]>> => {
-      return api.messages.getConversation(conversationId);
+    getChat: async (conversationId: string, viewerId?: string): Promise<GenericResponse<Message[]>> => {
+      return api.messages.getConversation(conversationId, viewerId);
     },
 
     deleteConversation: async (conversationId: string, userId?: string): Promise<GenericResponse<null>> => {

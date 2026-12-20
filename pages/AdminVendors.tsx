@@ -7,6 +7,7 @@ import { api } from '../services/mockDatabase';
 import { UserRole, Vendor, MenuItem, TrafficLevel } from '../types';
 import { PageLoading } from '../components/ui/LoadingSpinner';
 import ImageUpload from '../components/ui/ImageUpload';
+import { deleteImage } from '../utils/uploadImage';
 import Modal from '../components/ui/Modal';
 import ConfirmationModal from '../components/ui/ConfirmationModal';
 import { Area, Choice, Field } from '../components/ui/Field';
@@ -34,6 +35,8 @@ const AdminVendors: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentVendor, setCurrentVendor] = useState<Partial<Vendor>>({});
   const [isEditing, setIsEditing] = useState(false);
+  // Pictures the vendor had when the editor opened, to clean up the ones replaced or removed on save
+  const savedPictures = useRef<string[]>([]);
 
   // Delete Confirmation State
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -371,6 +374,7 @@ const AdminVendors: React.FC = () => {
   };
 
   const openAddModal = () => {
+    savedPictures.current = [];
     const nextSortOrder = vendors.length > 0
       ? Math.max(...vendors.map(v => v.sort_order || 0)) + 1
       : 1;
@@ -389,6 +393,7 @@ const AdminVendors: React.FC = () => {
   };
 
   const openEditModal = (vendor: Vendor) => {
+    savedPictures.current = [vendor.logo_url || '', ...(vendor.menu_image_urls || [])].filter(Boolean);
     setCurrentVendor(vendor);
     setIsEditing(true);
     setIsModalOpen(true);
@@ -406,6 +411,9 @@ const AdminVendors: React.FC = () => {
       ? await api.admin.vendors.update(currentVendor.id, tidy)
       : await api.admin.vendors.create({ ...tidy, popularity_score: 80 } as Omit<Vendor, 'id' | 'created_at'>);
     if (!res.success) { notify.bad(res.message); return; }
+    // Pictures that were replaced or removed are deleted only now that the change is saved
+    const kept = new Set([tidy.logo_url, ...(tidy.menu_image_urls || [])]);
+    savedPictures.current.filter(url => !kept.has(url)).forEach(deleteImage);
     notify.ok(isEditing ? 'Vendor saved.' : 'Vendor added.');
     setIsModalOpen(false);
     fetchVendors();

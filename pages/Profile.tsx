@@ -10,6 +10,7 @@ import Modal from '../components/ui/Modal';
 import { Choice, Field } from '../components/ui/Field';
 import { PageLoading } from '../components/ui/LoadingSpinner';
 import ImageUpload from '../components/ui/ImageUpload';
+import { deleteImage } from '../utils/uploadImage';
 import CollegeEmailVerification from '../components/CollegeEmailVerification';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { LPU_VERIFICATION_ON } from '../server/switches.js';
@@ -130,6 +131,8 @@ const Profile: React.FC = () => {
       setSaving(true);
       const res = await api.users.updateProfile(displayUser.id, formData);
       if (res.success && res.data) {
+         // The old photo is deleted only once the new one is saved
+         if (displayUser.pfp_url && displayUser.pfp_url !== res.data.pfp_url) deleteImage(displayUser.pfp_url);
          if (isOwnProfile) updateUser(res.data);
          setDisplayUser(res.data);
          setIsEditing(false);
@@ -167,7 +170,7 @@ const Profile: React.FC = () => {
                   ? <img className="pic xl" src={pfp} alt="" onError={() => setImgError(true)} />
                   : <span className="pic xl" aria-hidden="true">{(displayUser.name || '?')[0]?.toUpperCase()}</span>}
                <div style={{ minWidth: 0 }}>
-                  <h1 className="big">{displayUser.name}{displayUser.is_verified && <> <VerifiedBadge size={34} /></>}</h1>
+                  <h1 className="big named"><span>{displayUser.name}</span>{displayUser.is_verified && <VerifiedBadge />}</h1>
                   <p className="where">
                      <span className="wide-only">Semester {displayUser.semester}. {displayUser.uid && <>{isOwnProfile ? 'Friends can find you with ID' : 'ID'} <b className="num">{displayUser.uid}</b>. </>}</span>
                      {(isOwnProfile || user?.role === UserRole.ADMIN) && <span className="mail">{displayUser.email}</span>}

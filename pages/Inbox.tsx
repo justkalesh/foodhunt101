@@ -150,6 +150,21 @@ const Inbox: React.FC = () => {
         if (res.success && res.data) setVendors(res.data);
     };
 
+    /** The other person in a chat, from its participant list */
+    const otherIn = (c: Conversation) => (c.participants || []).find(id => id !== user?.id) || '';
+
+    // A chat opened from search or a ?userId= link may be with someone not in the list yet,
+    // so check their badge too
+    const badgeChecked = useRef(new Set<string>());
+    useEffect(() => {
+        if (!activeChatId || !user) return;
+        const other = getOtherUserId(activeChatId);
+        if (!other || verifiedUsers.has(other) || badgeChecked.current.has(other)) return;
+        badgeChecked.current.add(other);
+        supabase.from('users').select('id').eq('id', other).eq('is_verified', true).maybeSingle()
+            .then(({ data }) => { if (data) setVerifiedUsers(prev => new Set(prev).add(other)); });
+    }, [activeChatId, user, conversations]);
+
     const fetchInbox = async () => {
         if (!user) return;
         const res = await api.messages.getInbox(user.id);
@@ -160,10 +175,7 @@ const Inbox: React.FC = () => {
 
         // Fetch verification status for all conversation participants
         if (res.data && res.data.length > 0) {
-            const otherIds = res.data.map(c => {
-                const parts = c.id.split('_');
-                return parts.find((id: string) => id !== user?.id) || parts[0];
-            }).filter(Boolean);
+            const otherIds = res.data.map(c => otherIn(c)).filter(Boolean);
 
             if (otherIds.length > 0) {
                 const { data: verifiedData } = await supabase
@@ -210,11 +222,11 @@ const Inbox: React.FC = () => {
     // 3. Realtime Messages for ACTIVE Chat (FIXED LOGIC)
     // ------------------------------------------------------------------
     const fetchChatMessages = React.useCallback(async (convId: string) => {
-        const res = await api.messages.getChat(convId);
+        const res = await api.messages.getChat(convId, user?.id);
         if (res.success && res.data) {
             setActiveMessages(res.data);
         }
-    }, []);
+    }, [user?.id]);
 
     useEffect(() => {
         if (!activeChatId || !user) return;
@@ -357,6 +369,9 @@ const Inbox: React.FC = () => {
     // --- Helpers ---
     const getOtherUserId = (convId: string) => {
         if (!user) return '';
+        const conv = conversations.find(c => c.id === convId);
+        if (conv) return otherIn(conv);
+        // A chat that hasn't started yet only has its ID, made from both user IDs
         const parts = convId.split('_');
         return parts.find(id => id !== user.id) || parts[0];
     };
@@ -647,7 +662,7 @@ const Inbox: React.FC = () => {
                         >
                             {isSelectionMode ? <input type="checkbox" readOnly tabIndex={-1} aria-hidden="true" checked={selectedChats.has(conv.id)} style={{ pointerEvents: 'none', alignSelf: 'center' }} /> : <Pic url={person.avatar} initial={person.initial} />}
                             <span style={{ minWidth: 0 }}>
-                                <b className="cut" style={{ display: 'block' }}>{person.name} {verifiedUsers.has(person.id) && <VerifiedBadge size={16} />}</b>
+                                <b className="named"><span className="cut">{person.name}</span>{verifiedUsers.has(person.id) && <VerifiedBadge />}</b>
                                 <small className="cut" style={{ display: 'block' }}>{conv.last_message?.content ? plain(conv.last_message.content) : 'No messages yet'}</small>
                             </span>
                             {unread > 0 && activeChatId !== conv.id
@@ -666,7 +681,7 @@ const Inbox: React.FC = () => {
                             <button className="iconbtn backbtn" onClick={() => setActiveChatId(null)} aria-label="Back to all chats"><ChevronLeft /></button>
                             <Pic key={info?.id} url={info?.avatar} initial={info?.initial || '?'} />
                             <div style={{ flex: 1, minWidth: 0 }}>
-                                <h2 className="small cut"><Link to={`/profile/${info?.id}`}>{info?.name}</Link> {info && verifiedUsers.has(info.id) && <VerifiedBadge size={18} />}</h2>
+                                <h2 className="small named"><Link className="cut" to={`/profile/${info?.id}`}>{info?.name}</Link>{info && verifiedUsers.has(info.id) && <VerifiedBadge />}</h2>
                             </div>
                             {activeConversation && <button className="plain" onClick={() => askToDelete(new Set([activeChatId]), 'It’s deleted for both of you. You can’t undo it.')}>Delete chat</button>}
                         </header>

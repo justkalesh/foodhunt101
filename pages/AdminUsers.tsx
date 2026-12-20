@@ -234,7 +234,7 @@ const AdminUsers: React.FC = () => {
           <tbody>
             {sortedUsers.map(u => (
               <tr key={u.id}>
-                <td><Link to={`/profile/${u.id}`}>{u.name}</Link> {u.is_verified && <VerifiedBadge size={16} />}<small className="soft" style={{ overflowWrap: 'anywhere' }}>{u.email}</small></td>
+                <td><span className="named"><Link to={`/profile/${u.id}`}>{u.name}</Link>{u.is_verified && <VerifiedBadge />}</span><small className="soft" style={{ overflowWrap: 'anywhere' }}>{u.email}</small></td>
                 <td>{isSuperAdmin && u.email !== SUPER_ADMIN_EMAIL
                   ? <button className="plain" onClick={() => setRoleChange(u)} aria-label={`${roleName(u.role)}. Change ${u.name}’s role`}>{roleName(u.role)}</button>
                   : roleName(u.role)}</td>

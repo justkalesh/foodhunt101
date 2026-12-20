@@ -176,7 +176,8 @@ const MealSplits: React.FC = () => {
   const [editing, setEditing] = useState<MealSplit | null>(null);
   const [filterDate, setFilterDate] = useState('');
   const [sortBy, setSortBy] = useState<'time' | 'price' | 'slots'>('time');
-  const [verifiedCreators, setVerifiedCreators] = useState<Set<string>>(new Set());
+  // Everyone in a split who has the badge: hosts and the people who joined
+  const [verifiedMembers, setVerifiedMembers] = useState<Set<string>>(new Set());
   const [nearMe, setNearMe] = useState(false);
   const [unfolded, setUnfolded] = useState(false);
 
@@ -241,16 +242,16 @@ const MealSplits: React.FC = () => {
     }
     setLoading(false);
 
-    // Fetch verification status for all split creators
-    const creatorIds = [...new Set((splitsRes.data || []).map((s: MealSplit) => s.creator_id))];
-    if (creatorIds.length > 0) {
+    // Who has the badge, for hosts and everyone who joined
+    const memberIds = [...new Set((splitsRes.data || []).flatMap((s: MealSplit) => [s.creator_id, ...(s.participants || []).map(p => p.user_id)]))];
+    if (memberIds.length > 0) {
       const { data: verifiedData } = await supabase
         .from('users')
         .select('id')
-        .in('id', creatorIds)
+        .in('id', memberIds)
         .eq('is_verified', true);
       if (verifiedData) {
-        setVerifiedCreators(new Set(verifiedData.map((u: any) => u.id)));
+        setVerifiedMembers(new Set(verifiedData.map((u: any) => u.id)));
       }
     }
   };
@@ -502,15 +503,15 @@ const MealSplits: React.FC = () => {
               <article className="bill" key={split.id}>
                 <time dateTime={split.split_time}>{split.split_time ? <>{clock(split.split_time)}<small>{nearDay(split.split_time)}</small></> : split.time_note}</time>
                 <div>
-                  <h2 className="mid">{split.dish_name}</h2>
+                  <h2 className="mid named">{verifiedMembers.has(split.creator_id) && <VerifiedBadge label="Verified host" />}<span>{split.dish_name}</span></h2>
                   <p>
                     <Link to={`/vendors/${split.vendor_id}`}>{split.vendor_name}</Link>{vendor && `, ${place(vendor.location)}`}{split._distKm < Infinity && `, ${formatDistance(split._distKm)} away`}. {rs(split.total_price)} in total.
                   </p>
                   <div className="seats">
                     {/* Splits are anonymous: names only appear in the chat that opens when someone asks to join */}
                     {seats.map(id => id === user?.id
-                      ? <div className="seat cut you" key={id}>You</div>
-                      : <div className="seat cut" key={id}>{id === split.creator_id ? 'Host' : 'Taken'}{verifiedCreators.has(id) && <> <VerifiedBadge size={16} /></>}</div>)}
+                      ? <div className="seat you named" key={id}><span className="cut">You</span>{verifiedMembers.has(id) && <VerifiedBadge />}</div>
+                      : <div className="seat named" key={id}><span className="cut">{id === split.creator_id ? 'Host' : 'Taken'}</span>{verifiedMembers.has(id) && <VerifiedBadge />}</div>)}
                     {requested && <div className="seat cut you">You, waiting</div>}
                     {Array.from({ length: open }, (_, i) => <div className="seat open cut" key={i}>Open</div>)}
                   </div>
