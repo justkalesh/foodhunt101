@@ -393,3 +393,7 @@ h1.named, h2.named, b.named { display: flex; } h1.named .vbadge { width: .62em; 
 @media (max-width: 760px) { .shop .acts { gap: 6px; } .shop .acts > :not(.only) { padding-inline: 10px; } }
 /* Installed app (html.app, set in index.html): only scrolling, no pinch or double-tap zoom */
 html.app, html.app body { touch-action: pan-x pan-y; }
+/* A button busy saving: small spinner, full colour (not the faded disabled look) */
+.btn[aria-busy=true]:disabled { opacity: 1; cursor: progress; }
+.btnspin { display: inline-block; flex: none; width: 18px; height: 18px; border: 3px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .btnspin { animation-duration: 2.4s; } }

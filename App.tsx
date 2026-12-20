@@ -123,6 +123,8 @@ const AppContent: React.FC = () => {
         toastOptions={{
           duration: 4000,
           style: { maxWidth: 480, padding: '10px 16px 8px', borderRadius: 4, border: '2px solid #ffcf33', background: '#16245c', color: '#ffcf33', fontWeight: 700 },
+          // The spinner while something is being saved, in our colours
+          loading: { iconTheme: { primary: '#ffcf33', secondary: '#34427e' } },
           error: { style: { maxWidth: 480, padding: '10px 16px 8px', borderRadius: 4, border: '2px solid #ff9c92', background: '#16245c', color: '#fff', fontWeight: 700 }, icon: null },
         }}
       />

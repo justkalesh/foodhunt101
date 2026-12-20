@@ -373,7 +373,7 @@ flowchart TD
 ```
 
 **Key file:** [MealSplits.tsx](pages/MealSplits.tsx)
-- **Ask to join** and **Withdraw** respond instantly. Saving happens in the background, in order for each split, and the button switches back if a save fails.
+- **Ask to join** and **Withdraw** show a spinner in the button ("Sending…" / "Withdrawing…") while saving. A single message updates in place from "Sending your request…" to "Request sent…" or the error, and the button changes when the save finishes.
 - The person who asked can't see the request's chat, its unread count or its search result until the host accepts. Earlier chats stay visible. This is done in the app only, by `hiddenUntilAccepted()`.
 - Splits are anonymous: seats show Host / Taken / You / Open. Verified members get a badge on their seat, and a verified host gets a tick before the dish title.
 - Rate limit: 5 join requests per 3-hour slot (`getRateLimitSlot()`).

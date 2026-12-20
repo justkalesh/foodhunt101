@@ -165,16 +165,12 @@ const MealSplits: React.FC = () => {
   const { data: queriedVendors } = useVendors();
   const [splits, setSplits] = useState<MealSplit[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
-  // Splits I've asked to join and am waiting on. The buttons change straight away;
-  // the saving happens behind them, one tap at a time for each split.
+  // Splits I've asked to join and am waiting on, and the request behind each one
   const [myRequests, setMyRequests] = useState<string[]>([]);
   const requestIds = useRef<Record<string, string>>({});
-  const queue = useRef<Record<string, Promise<unknown>>>({});
-  const inTurn = (splitId: string, job: () => Promise<unknown>) => {
-    const next = (queue.current[splitId] || Promise.resolve()).then(job, job);
-    queue.current[splitId] = next;
-    return next;
-  };
+  // A request being sent or withdrawn: its button shows a spinner and can't be tapped again
+  const [busy, setBusy] = useState<Record<string, 'join' | 'leave'>>({});
+  const settle = (splitId: string) => setBusy(b => { const { [splitId]: _, ...rest } = b; return rest; });
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -334,35 +330,41 @@ const MealSplits: React.FC = () => {
       setShowAuthModal(true);
       return;
     }
-    const me = user.id;
-    setMyRequests(list => list.includes(id) ? list : [...list, id]);
-    notify.ok('Request sent. The host will reply in your inbox.');
-    inTurn(id, async () => {
-      const res = await api.splits.requestJoin(id, me);
-      if (res.success && res.data) {
-        requestIds.current[id] = res.data.id;
-      } else {
-        setMyRequests(list => list.filter(s => s !== id));
-        notify.bad(res.message);
-      }
-    });
+    if (busy[id]) return;
+    // One message for this split, which changes when the request is saved
+    const note = `split-${id}`;
+    setBusy(b => ({ ...b, [id]: 'join' }));
+    notify.working('Sending your request…', note);
+    const res = await api.splits.requestJoin(id, user.id);
+    if (res.success && res.data) {
+      requestIds.current[id] = res.data.id;
+      setMyRequests(list => list.includes(id) ? list : [...list, id]);
+      notify.ok('Request sent. The host will reply in your inbox.', note);
+    } else {
+      notify.bad(res.message, note);
+    }
+    settle(id);
   };
 
-  const handleCancelRequest = (splitId: string) => {
-    setMyRequests(list => list.filter(s => s !== splitId));
-    notify.ok('Request withdrawn.');
-    inTurn(splitId, async () => {
-      // Runs after the request itself has finished saving, even if Withdraw was tapped straight away
-      const requestId = requestIds.current[splitId];
-      if (!requestId) return;
-      const res = await api.splits.cancelRequest(requestId);
-      if (res.success) {
-        delete requestIds.current[splitId];
-      } else {
-        setMyRequests(list => list.includes(splitId) ? list : [...list, splitId]);
-        notify.bad(res.message);
-      }
-    });
+  const handleCancelRequest = async (splitId: string) => {
+    if (!user || busy[splitId]) return;
+    const note = `split-${splitId}`;
+    setBusy(b => ({ ...b, [splitId]: 'leave' }));
+    notify.working('Withdrawing your request…', note);
+    let requestId = requestIds.current[splitId];
+    if (!requestId) {
+      const mine = await api.splits.getMyRequests(user.id);
+      requestId = mine.data?.find(r => r.split_id === splitId && r.status === 'pending')?.id || '';
+    }
+    const res = requestId ? await api.splits.cancelRequest(requestId) : { success: false, message: 'That request has already gone. Refresh to see the latest.' };
+    if (res.success) {
+      delete requestIds.current[splitId];
+      setMyRequests(list => list.filter(s => s !== splitId));
+      notify.ok('Request withdrawn.', note);
+    } else {
+      notify.bad(res.message, note);
+    }
+    settle(splitId);
   };
 
   // Show leave confirmation modal
@@ -547,6 +549,7 @@ const MealSplits: React.FC = () => {
                   <p><b className="num">{rs(split.total_price / split.people_needed)}</b>each</p>
                   {mine ? <button className="btn" onClick={() => handleComplete(split)}>Mark as done</button>
                     : joined ? <button className="btn line" onClick={() => handleLeave(split)}>Leave</button>
+                    : busy[split.id] ? <button className={`btn ${busy[split.id] === 'leave' ? 'line' : ''}`} disabled aria-busy="true"><i className="btnspin" aria-hidden="true" />{busy[split.id] === 'join' ? 'Sending…' : 'Withdrawing…'}</button>
                     : requested ? <button className="btn line" onClick={() => handleCancelRequest(split.id)}>Withdraw</button>
                     : <button className="btn" disabled={full} onClick={() => handleRequestJoin(split.id)}>{full ? 'Full' : 'Ask to join'}</button>}
                 </div>
