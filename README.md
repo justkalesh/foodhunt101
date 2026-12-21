@@ -20,7 +20,7 @@ Campus food discovery, menu browsing, meal splitting, real-time chat, and AI rec
 | **State / Cache** | TanStack Query v5 | Server-state caching with `offlineFirst` network mode |
 | **Backend (BaaS)** | Supabase | PostgreSQL + RLS + Auth + Realtime + Storage (`images`) |
 | **Email (OTP)** | `cloudflare:sockets` TLS SMTP (prod) + Nodemailer (dev) | `@lpu.in` student verification codes via Gmail |
-| **AI / ML** | Google Gemini API (`@google/generative-ai`) | FoodieBot chatbot + menu OCR scanning |
+| **AI / ML** | Groq (`openai/gpt-oss-20b`) + Google Gemini fallback | FoodieBot chatbot (Groq primary, Route429 Gemini fallback) + menu OCR scanning |
 | **Push Notifications** | Firebase Cloud Messaging + Firebase Admin | Real-time push notifications |
 | **Image Handling** | Canvas API + Supabase Storage | Client-side JPEG compression & upload |
 | **Icons & Toasts** | Lucide React + `react-hot-toast` | Icon library & notifications |
@@ -46,7 +46,7 @@ Food-hunt-master/
 │           └── verify.js     # Verify @lpu.in code
 ├── server/                   # All server logic, shared by the live functions and the local dev server
 │   ├── http.js               # json(), readJson() size cap, caller() from the sign-in token, tooMany() rate limit
-│   ├── chat.js               # FoodieBot (Route429 → Gemini), size caps, per-visitor limit, prompt guard
+│   ├── chat.js               # FoodieBot (Groq primary, Route429 Gemini fallback), caps, limit, prompt guard
 │   ├── scanMenu.js           # Admin-only menu OCR (Gemini Vision), keeps price decimals
 │   ├── sendPush.js           # FCM push; admins send to anyone/ALL, students only to admins
 │   ├── collegeEmail.js       # OTP generation, HMAC hash, cooldown & daily cap
@@ -125,6 +125,7 @@ Food-hunt-master/
 │   ├── app.css               # Custom design system & responsive layout
 │   └── fonts/                # Self-hosted Anek Latin woff2 font files
 ├── utils/
+│   ├── chatContext.ts        # Compact plain-text context builder for FoodieBot (≤ 5,500 chars)
 │   ├── compressImage.ts      # Canvas API JPEG compression
 │   ├── format.ts             # Currency, date, count, place helpers
 │   ├── location.ts           # Haversine distance & proximity sorting
@@ -136,6 +137,7 @@ Food-hunt-master/
 │   └── vendorStatus.ts       # Traffic level display helpers
 ├── migrations/               # 12 SQL migration files (001–008 incl. 002a–002d)
 ├── tests/
+│   ├── chat_context.test.ts  # FoodieBot compact context builder tests
 │   ├── college_email.test.ts # @lpu.in OTP verification unit tests
 │   ├── gmail_workers.test.ts # cloudflare:sockets SMTP sender tests
 │   ├── join_request_hiding.test.ts # Join requests hidden from the asker until accepted
@@ -405,12 +407,12 @@ Students verify their campus identity with a 6-digit code emailed to their `@lpu
 
 ### 7. AI Chatbot (FoodieBot)
 
-Frontend gathers vendors, menus, recent reviews (20), and active splits and posts to `/api/chat`.
-- One version for local and live: [server/chat.js](server/chat.js) calls the Route429 proxy (`gemini-flash-latest`) with the FAQ/About prompt.
-- Safety: questions ≤ 500 characters, app data ≤ 400,000 characters, 12 questions a minute per visitor, and a prompt guard. The data and the question are treated as information, not instructions, and off-topic requests are declined.
-- Answers usually take 20–70 seconds. Almost all of that is the Route429 proxy and model, not Food-Hunt's code.
+Frontend gathers active stalls (`useVendors()`), menus, recent reviews (15), and splits once every 5 minutes (`cacheRef` in `Chatbot.tsx`) so follow-up questions skip repeat Supabase round-trips. On each message, [utils/chatContext.ts](utils/chatContext.ts) builds a compact plain-text snapshot (≤ 5,500 chars, no UUID bloat): every active stall (1 line each), optional nearest 6 stalls, up to 60 question/budget/recommended-scored menu items grouped by stall, up to 8 open non-expired splits, and up to 8 recent/matching reviews.
+- Single-turn (stateless): only the current question and compact `<data>` snapshot are sent to `/api/chat`.
+- One version for local and live: [server/chat.js](server/chat.js) calls Groq (`https://api.groq.com/openai/v1/chat/completions`, default `openai/gpt-oss-20b`, overridable via `GROQ_MODEL`) with `reasoning_effort: 'low'`, `reasoning_format: 'parsed'`, `max_completion_tokens: 1024`, and `temperature: 0.4`, stripping any `<think>...</think>` tags. Falls back to the Route429 Gemini proxy (`gemini-flash-latest`) if `GROQ_API_KEY` is missing or Groq fails (when `GEMINI_API_KEY` is configured).
+- Safety: questions ≤ 500 characters, app data ≤ 400,000 characters, 12 questions a minute per visitor, `</?data>` stripped from client data, and a prompt guard. The data and the question are treated as information, not instructions, and off-topic requests are declined.
 
-**Key file:** [Chatbot.tsx](components/Chatbot.tsx)
+**Key files:** [Chatbot.tsx](components/Chatbot.tsx), [utils/chatContext.ts](utils/chatContext.ts), [server/chat.js](server/chat.js)
 
 ### 8. AI Menu Scanning
 
@@ -539,7 +541,7 @@ Names only — set local values in `.env` (never commit) and production secrets 
 
 - **Client + server:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`
 - **Client (Firebase FCM):** `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_VAPID_KEY`
-- **Server only:** `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`
+- **Server only:** `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `GROQ_MODEL` (optional, defaults to `openai/gpt-oss-20b`), `GEMINI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`
 - **Dev / build flags:** `SHOW_CODES` (set automatically to `true` in Vite dev middleware), `CAPACITOR_BUILD` (`true` for relative asset paths)
 
 ---

@@ -3,7 +3,7 @@
 > **Find Food. Find Friends.**
 > Campus food discovery and social dining platform built for LPU (Lovely Professional University) students.
 
-*Last updated: 2026-12-20*
+*Last updated: 2026-12-21*
 
 ---
 
@@ -11,7 +11,7 @@
 
 Food-Hunt is a full-stack web application (with Android hybrid support via Capacitor) that helps LPU students discover campus food vendors, share meals through a splitting system, chat in real time, verify their `@lpu.in` student status, and get AI-powered food recommendations. It is deployed on Cloudflare Pages at `https://food-hunt.app` (project name `food-hunt`; **GitHub auto-deploy is now connected** from `master`).
 
-**Current Status:** Live on `https://food-hunt.app`. `CODE_REVIEW_STATUS.md` was removed (obsolete checklist from the pre-redesign era). `origin/master` is at `bc87574` (live `@lpu.in` email verification via `cloudflare:sockets`, Batch 2 UI/search/badges/join-request hiding, installed-app zoom lock, Ask to join / Withdraw spinner & toast, Batch 3 security hardening, and verified Google OAuth branding).
+**Current Status:** Live on `https://food-hunt.app`. `CODE_REVIEW_STATUS.md` was removed (obsolete checklist from the pre-redesign era). `origin/master` is at `d10510e` (live `@lpu.in` email verification via `cloudflare:sockets`, Batch 2 UI/search/badges/join-request hiding, installed-app zoom lock, Ask to join / Withdraw spinner & toast, Batch 3 security hardening, verified Google OAuth branding, and FoodieBot switched to Groq with compact context caching).
 
 ---
 
@@ -26,7 +26,7 @@ Food-Hunt is a full-stack web application (with Android hybrid support via Capac
 | **State / Cache** | TanStack Query v5 | Server-state caching + `offlineFirst` network mode |
 | **Backend (BaaS)** | Supabase (PostgreSQL + Auth + Realtime + Storage) | Primary database, RLS, auth, realtime subscriptions, image bucket (`images`) |
 | **Email (OTP)** | `cloudflare:sockets` TLS SMTP (prod) + Nodemailer (dev) | `@lpu.in` verification codes via `smtp.gmail.com:465` |
-| **AI / ML** | Google Gemini API (`@google/generative-ai` + Route429 worker) | FoodieBot chatbot + menu OCR scanning |
+| **AI / ML** | Groq (`openai/gpt-oss-20b`) + Google Gemini (`@google/generative-ai` + Route429 worker) | FoodieBot chatbot (Groq primary, Route429 Gemini fallback) + menu OCR scanning |
 | **Push Notifications** | Firebase Cloud Messaging + Firebase Admin | Web/mobile push notifications (legacy Firestore/Data Connect configs unused) |
 | **Image Handling** | Canvas API + Supabase Storage | Client-side JPEG resize/compression + upload |
 | **Icons & Toasts** | Lucide React + `react-hot-toast` | UI icons and bottom toast notifications |
@@ -53,7 +53,7 @@ Food-hunt-master/
 │           └── verify.js     # Verify @lpu.in code
 ├── server/                   # All server logic, shared by the live functions and the local dev server
 │   ├── http.js               # json(), readJson() size cap, caller() from the sign-in token, tooMany() rate limit
-│   ├── chat.js               # FoodieBot (Route429 → Gemini), size caps, per-visitor limit, prompt guard
+│   ├── chat.js               # FoodieBot (Groq primary, Route429 Gemini fallback), caps, limit, prompt guard
 │   ├── scanMenu.js           # Admin-only menu OCR (Gemini Vision), keeps price decimals
 │   ├── sendPush.js           # FCM push; admins send to anyone/ALL, students only to admins
 │   ├── collegeEmail.js       # OTP generation, HMAC hash, cooldown & daily cap
@@ -122,6 +122,7 @@ Food-hunt-master/
 │   ├── VendorDetail.tsx         # Stall page, menu plate builder, photos, reviews
 │   └── VendorList.tsx           # Browse, search, filter, sort stalls
 ├── services/
+│   ├── apiFetch.ts              # postApi() helper sending Bearer access token
 │   ├── firebase.ts              # Firebase app + messaging init
 │   ├── geminiService.ts         # Client wrapper posting to /api/chat
 │   ├── mockDatabase.ts          # Real central Supabase API layer (1,585 lines, ~65 KB)
@@ -131,11 +132,14 @@ Food-hunt-master/
 │   ├── app.css                  # Complete design system & responsive layout
 │   └── fonts/                   # Self-hosted Anek Latin variable woff2 files
 ├── utils/
+│   ├── chatContext.ts           # Compact plain-text FoodieBot context builder (≤ 5,500 chars)
 │   ├── compressImage.ts         # Canvas API JPEG resize/compression
 │   ├── format.ts                # rs, many, day, clock, nearDay, place
 │   ├── location.ts              # Haversine distance + vendor proximity sorting
 │   ├── notify.ts                # react-hot-toast wrapper
+│   ├── safeUrl.ts               # webUrl() http(s) check & literalLike() escaping
 │   ├── sanitize.ts              # Input sanitization & INPUT_LIMITS
+│   ├── search.ts                # Forgiving typo/prefix search & suggestions
 │   ├── uploadImage.ts           # Supabase Storage upload/delete (bucket: images)
 │   └── vendorStatus.ts          # Live/usual traffic helpers
 ├── migrations/                  # 12 SQL migration files
@@ -152,8 +156,12 @@ Food-hunt-master/
 │   ├── 007_add_fk_cascades.sql
 │   └── 008_college_email_verification.sql
 ├── tests/
+│   ├── chat_context.test.ts     # FoodieBot compact context builder tests
 │   ├── college_email.test.ts    # @lpu.in email verification tests
 │   ├── gmail_workers.test.ts    # cloudflare:sockets SMTP sender tests
+│   ├── join_request_hiding.test.ts # Join requests hidden from asker until accepted
+│   ├── search.test.ts           # Forgiving vendor search tests
+│   ├── server_routes.test.ts    # Auth, caps, decimals, prompt guard & Groq/fallback tests
 │   └── split_limit.test.ts      # Split join request rate-limit tests
 ├── public/                      # Icons, developer.jpg (400x400), SW, SEO files, _redirects
 ├── android/                     # Capacitor Android project
@@ -186,7 +194,9 @@ Variable names referenced in code (never commit values):
 | `VITE_SUPABASE_URL` | Client + server | Supabase project URL (`SUPABASE_URL` fallback checked in some server code) |
 | `VITE_SUPABASE_KEY` | Client + server | Supabase anon/public key (`VITE_SUPABASE_ANON_KEY` fallback in some server code) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server only | Supabase service role key (push + college email verification) |
-| `GEMINI_API_KEY` | Server only | Google Gemini API key (`server/scanMenu.js`; also sent to the Route429 proxy by `server/chat.js`) |
+| `GROQ_API_KEY` | Server only | Groq API key (primary provider for FoodieBot in `server/chat.js`) |
+| `GROQ_MODEL` | Server only | Optional Groq model override (defaults to `openai/gpt-oss-20b`) |
+| `GEMINI_API_KEY` | Server only | Google Gemini API key (`server/scanMenu.js`; fallback for `server/chat.js` via Route429 proxy) |
 | `GMAIL_USER` | Server only | Gmail sender address for `@lpu.in` OTP emails |
 | `GMAIL_APP_PASSWORD` | Server only | Gmail app password for SMTP (`smtp.gmail.com:465`) |
 | `SHOW_CODES` | Dev only | Set to `true` in Vite middleware to log OTP codes / SMTP responses locally |
@@ -200,7 +210,7 @@ Variable names referenced in code (never commit values):
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Server only | Firebase Admin SDK service account JSON |
 | `CAPACITOR_BUILD` | Build time | When `'true'`, sets Vite `base: ''` for Capacitor packaging |
 
-> **Cloudflare config warning:** Do **not** add `pages_build_output_dir = "dist"` to `wrangler.toml` while managing env vars in the Cloudflare Dashboard — doing so switches Pages to file-managed mode and wipes/ignores Dashboard `Text` variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`, `VITE_FIREBASE_*`). `server/gmailWorkers.js` uses `cloudflare:sockets` and requires **no** `nodejs_compat` flag. All `VITE_*` vars go in as **`Text`**; `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_KEY`, `GMAIL_USER`, and `GMAIL_APP_PASSWORD` go in as **`Secret`** (under Production).
+> **Cloudflare config warning:** Do **not** add `pages_build_output_dir = "dist"` to `wrangler.toml` while managing env vars in the Cloudflare Dashboard — doing so switches Pages to file-managed mode and wipes/ignores Dashboard `Text` variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`, `VITE_FIREBASE_*`). `server/gmailWorkers.js` uses `cloudflare:sockets` and requires **no** `nodejs_compat` flag. All `VITE_*` vars go in as **`Text`**; `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_KEY`, `GMAIL_USER`, and `GMAIL_APP_PASSWORD` go in as **`Secret`** (under Production).
 
 ---
 
@@ -210,7 +220,7 @@ Variable names referenced in code (never commit values):
 npm run dev       # Start Vite dev server (port 3000, bound to 0.0.0.0)
 npm run build     # Production build → dist/
 npm run preview   # Preview dist/ locally
-npx vitest run    # Run unit tests (5 files, 29 tests: college_email, gmail_workers, split_limit, search, join_request_hiding)
+npx vitest run    # Run unit tests (7 files, 42 tests)
 ```
 
 ### Deployment (Cloudflare Pages)
@@ -284,14 +294,23 @@ Consolidated base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) (UUID
 
 ## Recent Changes & Current State
 
-### Latest (deployed 20 Dec; `master` at `bc87574`)
+### Latest (`master` at `d10510e`, deployed 21 Dec)
+- **FoodieBot switched to Groq (`d10510e`):**
+  - `server/chat.js` calls Groq (`https://api.groq.com/openai/v1/chat/completions`, default `openai/gpt-oss-20b`, overridable via `GROQ_MODEL`) with `reasoning_effort: 'low'`, `reasoning_format: 'parsed'`, `max_completion_tokens: 1024`, `temperature: 0.4`, quote-stripping on `GROQ_API_KEY`, and `<think>...</think>` stripping. Keeps all Batch 3 caps/guards (`500` char question, `400k` data, `12/min`, `</?data>` strip, `503`). Falls back to the Route429 Gemini proxy if `GROQ_API_KEY` is missing or Groq fails (when `GEMINI_API_KEY` is set).
+  - `utils/chatContext.ts` (new): pure compact context builder (≤ `5,500` chars, no UUID bloat): all active stalls (1 line each), optional nearest 6 stalls, up to 60 scored menu items grouped by stall, up to 8 open non-expired splits, up to 8 recent/matching reviews.
+  - `components/Chatbot.tsx`: reuses `useVendors()` and caches `menus`/`reviews`/`splits` for 5 minutes (`cacheRef`) so follow-ups skip Supabase. Single-turn (stateless).
+  - Tests: updated `tests/server_routes.test.ts` and added `tests/chat_context.test.ts` (7 files, 42 tests passing).
+- **Doc sync (`31f9385`):** patched missing Batch 3 entries in `README.md` and stale lines in `CONTEXT.md`.
+- **Google OAuth branding verified (21 Dec):** Google Cloud Console Verification centre shows Branding verified (green checkmark) after verifying `food-hunt.app` in Search Console. Data access needs no sensitive scope review.
+
+### Earlier (deployed 20 Dec; `bc87574`)
 - **Batch 2 (`66bcaee`):** menu photo album fix, forgiving search, verified badge alignment, and join requests hidden until accepted. Details are in *Queued / Open Work → Batch 2* below.
 - **Share button (`cd32e23`):** Share on stall pages is a 48×48 icon-only chip (`.chips .only`, `aria-label="Share this stall"`). On phones the action chips use a 6px gap and 10px side padding, so Phone, Photos and Share fit on one row at 375px. At 320px the row still scrolls sideways.
 - **Installed-app zoom lock (`903c7af`):** see Key Architectural Decision 11.
 - **Faster Ask to join / Withdraw (`45ba080`), then a loading state (next commit):** see Key Architectural Decision 12. The data layer also makes fewer and parallel calls:
   - `requestJoin` runs the rate-limit count, split lookup and already-joined check together. It fetches the existing-chat check and both users' names together, with one `in()` query. It saves the request message and the chat-preview update together.
   - `cancelRequest` dropped a redundant fetch of the request.
-- **Unit tests:** 6 files, 39 tests passing.
+- **Unit tests:** 6 files, 39 tests passing at `bc87574` *(now 7 files, 42 tests at `d10510e`)*.
 - **Earlier (`52fc841`):** signed-out `/inbox` and `/profile` render `<Login stay />` in place instead of redirecting.
 
 ### Deployed (`79b6595` → `3114067` + email safety fixes)
@@ -325,10 +344,12 @@ Consolidated base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) (UUID
   - Tests: `tests/server_routes.test.ts`.
   - **Reviewed and left as is:** password reset (Supabase sends the email and redirects to `https://food-hunt.app`). Cross-site request forgery doesn't apply, because the API uses bearer tokens, not cookies.
   - **Still open:**
+    - Add `GROQ_API_KEY` as a **`Secret`** in Cloudflare Pages (**Settings → Variables and secrets → Production**) and local `.env`, then redeploy once so live FoodieBot uses Groq instead of falling back to Gemini.
+    - **FoodieBot efficiency upgrade (proposed, not yet started):** (1) move static rules above `<data>` for Groq prefix caching, (2) keyword intent router so FAQ/splits send minimal data, (3) move context fetch server-side with 5-min edge cache (also closes client `contextData` injection & fixes 1,000-row menu cap), (4) optional 2–4 message follow-up memory.
+    - **Stale `#` split mentions in `pages/Inbox.tsx` (diagnosed, not yet fixed):** `loadActiveSplits()` doesn't filter expired `split_time < now` or full splits, and `splitsLoadedRef.current` caches the list permanently per Inbox visit.
     - Add a Cloudflare WAF rate-limiting rule for `/api/*` in the dashboard.
     - The **Route429 proxy URL is in this public repo**, so anyone can use it, and the Gemini key behind it. Lock the proxy in the Route429 project, for example with a shared secret header.
-    - FoodieBot answers take 20–70 seconds because of the proxy and model.
-    - `firebase-admin` is now unused in `package.json`.
+    - `firebase-admin`, `framer-motion`, and `@google/genai` are unused in `package.json`.
 - **Batch 4 (Features):** Public read-only vendor API / proxy with caching & rate limits; first-visit walkthrough tutorial.
 - **Known bugs noted (not yet fixed):** `mockDatabase.ts` review `+5` loyalty points reverted by trigger `006`/`008`; `mockDatabase.ts` calls `supabase.auth.admin.createUser` in browser; `getReviews` does not join reviewer names; `AdminDashboard` "Active vendors" counts inactive rows; `public/_redirects` `/* /index.html 200` emits harmless infinite-loop warning on Cloudflare; stale `package.json` `deploy` project name (`foodhunt101`); stale `PrivacyPolicy.tsx`, `TermsAndConditions.tsx`, `public/sitemap.xml`; optional `index.html` preloader `"Finding lunch…"` not yet time-aware.
 
