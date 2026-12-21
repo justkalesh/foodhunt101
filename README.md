@@ -101,7 +101,7 @@ Food-hunt-master/
 │   ├── FAQ.tsx               # Frequently asked questions
 │   ├── Features.tsx          # Features showcase
 │   ├── HelpCenter.tsx        # Direct chat with team account
-│   ├── Home.tsx              # Landing page
+│   ├── Home.tsx              # Landing page (time-aware meal headline)
 │   ├── Inbox.tsx             # Real-time chat + UID search + @vendor mentions
 │   ├── Login.tsx             # Email/password + Google OAuth
 │   ├── MealSplits.tsx        # Meal splitting feed + create/join/cancel
@@ -115,6 +115,7 @@ Food-hunt-master/
 │   ├── VendorDetail.tsx      # Stall details, menu plate builder, photos, reviews
 │   └── VendorList.tsx        # Browse, search, filter & sort stalls
 ├── services/
+│   ├── apiFetch.ts           # postApi() helper sending Bearer access token
 │   ├── firebase.ts           # Firebase app & messaging init
 │   ├── geminiService.ts      # Client wrapper calling /api/chat
 │   ├── mockDatabase.ts       # Real central Supabase API layer (1,585 lines)
@@ -128,7 +129,9 @@ Food-hunt-master/
 │   ├── format.ts             # Currency, date, count, place helpers
 │   ├── location.ts           # Haversine distance & proximity sorting
 │   ├── notify.ts             # Toast wrapper (react-hot-toast)
+│   ├── safeUrl.ts            # webUrl() http(s) check & literalLike() escaping
 │   ├── sanitize.ts           # Input sanitization & INPUT_LIMITS
+│   ├── search.ts             # Forgiving typo/prefix search & suggestions
 │   ├── uploadImage.ts        # Supabase Storage upload/delete
 │   └── vendorStatus.ts       # Traffic level display helpers
 ├── migrations/               # 12 SQL migration files (001–008 incl. 002a–002d)
@@ -137,8 +140,9 @@ Food-hunt-master/
 │   ├── gmail_workers.test.ts # cloudflare:sockets SMTP sender tests
 │   ├── join_request_hiding.test.ts # Join requests hidden from the asker until accepted
 │   ├── search.test.ts        # Forgiving vendor search (typos, completions, corrections)
+│   ├── server_routes.test.ts # Auth, limits, decimals, prompt guard & URL/LIKE helpers
 │   └── split_limit.test.ts   # Split request rate-limit tests
-├── public/                   # Icons, developer.jpg, SW, _redirects, robots/sitemap
+├── public/                   # Icons, developer.jpg, SW, _headers, _redirects, robots/sitemap
 ├── dataconnect/              # Legacy Firebase Data Connect config (unused)
 ├── App.tsx                   # Main router + zones + global layout
 ├── index.tsx                 # React DOM entry + QueryClientProvider
@@ -146,7 +150,7 @@ Food-hunt-master/
 ├── types.ts                  # TypeScript interfaces & enums
 ├── capacitor.config.ts       # Capacitor Android config
 ├── vite.config.ts            # Vite build + PWA + dev API middleware
-├── wrangler.toml             # Cloudflare Pages config (nodejs_compat)
+├── wrangler.toml             # Wrangler config (skipped by CF Pages without pages_build_output_dir)
 ├── supabase_schema.sql       # Legacy database schema (v1)
 ├── supabase_schema_v2.sql    # Consolidated base schema (v2)
 └── package.json              # Dependencies & scripts
@@ -348,7 +352,7 @@ Sort options: `Our picks`, `Nearest to me`, `Cheapest meal`, `Priciest meal`, `B
 
 ### 3. Vendor Details, Menu Plate & Reviews
 
-- Contact number, Google Maps link, menu photo album (one captioned photo per row, tap to open full size), icon-only share button, live/usual traffic indicator.
+- Contact number, Google Maps link (`webUrl()` enforces `http`/`https`), menu photo album (one captioned photo per row, tap to open full size), icon-only share button, live/usual traffic indicator.
 - Admin photo edits only delete replaced or removed Storage files **after** the vendor is saved, so cancelling never leaves a broken picture.
 - Multi-column menu board grouped by category with S/M/L/XL variants, stall's pick badge, and checkbox plate totalizer that prefills a meal split.
 - Star reviews (1–5) and text review submission. *(Note: `mockDatabase.ts` attempts to award `+5` loyalty points on review, but the `protect_user_sensitive_columns` DB trigger in migrations `006`/`008` currently reverts client updates to `loyalty_points` for non-admins.)*
@@ -384,7 +388,7 @@ flowchart TD
 
 ### 5. Real-Time Chat (Inbox)
 
-Powered by Supabase Realtime: 1:1 conversations, unread count badges (`useUnread`), inline Accept/Reject for pending split requests, 6-digit UID/email search, and `@` vendor mentions.
+Powered by Supabase Realtime: 1:1 conversations, unread count badges (`useUnread`), inline Accept/Reject for pending split requests, 6-digit UID/email search (`literalLike()` escapes SQL `LIKE` wildcards), and `@` vendor mentions.
 
 **Key file:** [Inbox.tsx](pages/Inbox.tsx)
 
@@ -515,7 +519,7 @@ enum UserRole {
 | `react-router-dom` | `^7.9.6` | Routing (`BrowserRouter`) |
 | `@tanstack/react-query` | `^5.100.5` | Server-state cache & offline-first queries |
 | `@supabase/supabase-js` | `^2.86.2` | Database, auth, realtime, storage |
-| `firebase` / `firebase-admin` | `^12.6.0` / `^13.6.0` | FCM push notifications |
+| `firebase` | `^12.6.0` | FCM push notifications (client) |
 | `@google/generative-ai` | `^0.24.1` | Gemini API client |
 | `nodemailer` | `^10.6.7` | Gmail SMTP for `@lpu.in` verification |
 | `lucide-react` | `^0.554.0` | Icons |
@@ -525,7 +529,7 @@ enum UserRole {
 | `vitest` | `^3.1.0` | Unit testing |
 | `wrangler` | `^3.99.0` | Cloudflare Pages deploy CLI |
 
-> `framer-motion` (`^12.0.0-alpha.2`) and `@google/genai` (`^1.30.0`) remain in `package.json` but are not currently imported in the source.
+> `firebase-admin` (`^13.6.0`), `framer-motion` (`^12.0.0-alpha.2`), and `@google/genai` (`^1.30.0`) remain in `package.json` but are not currently imported in the source.
 
 ---
 

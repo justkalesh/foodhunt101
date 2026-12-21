@@ -11,7 +11,7 @@
 
 Food-Hunt is a full-stack web application (with Android hybrid support via Capacitor) that helps LPU students discover campus food vendors, share meals through a splitting system, chat in real time, verify their `@lpu.in` student status, and get AI-powered food recommendations. It is deployed on Cloudflare Pages at `https://food-hunt.app` (project name `food-hunt`; **GitHub auto-deploy is now connected** from `master`).
 
-**Current Status:** Live on `https://food-hunt.app`. `CODE_REVIEW_STATUS.md` was removed (obsolete checklist from the pre-redesign era). `origin/master` is at `832bfdf` (live `@lpu.in` email verification working via `cloudflare:sockets`, email safety polish `5413e51`, time-aware hero meal word + tagline wrapping `832bfdf`).
+**Current Status:** Live on `https://food-hunt.app`. `CODE_REVIEW_STATUS.md` was removed (obsolete checklist from the pre-redesign era). `origin/master` is at `bc87574` (live `@lpu.in` email verification via `cloudflare:sockets`, Batch 2 UI/search/badges/join-request hiding, installed-app zoom lock, Ask to join / Withdraw spinner & toast, Batch 3 security hardening, and verified Google OAuth branding).
 
 ---
 
@@ -284,14 +284,14 @@ Consolidated base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) (UUID
 
 ## Recent Changes & Current State
 
-### Latest (deployed 20 Dec; `master` at `45ba080`)
+### Latest (deployed 20 Dec; `master` at `bc87574`)
 - **Batch 2 (`66bcaee`):** menu photo album fix, forgiving search, verified badge alignment, and join requests hidden until accepted. Details are in *Queued / Open Work → Batch 2* below.
 - **Share button (`cd32e23`):** Share on stall pages is a 48×48 icon-only chip (`.chips .only`, `aria-label="Share this stall"`). On phones the action chips use a 6px gap and 10px side padding, so Phone, Photos and Share fit on one row at 375px. At 320px the row still scrolls sideways.
 - **Installed-app zoom lock (`903c7af`):** see Key Architectural Decision 11.
 - **Faster Ask to join / Withdraw (`45ba080`), then a loading state (next commit):** see Key Architectural Decision 12. The data layer also makes fewer and parallel calls:
   - `requestJoin` runs the rate-limit count, split lookup and already-joined check together. It fetches the existing-chat check and both users' names together, with one `in()` query. It saves the request message and the chat-preview update together.
   - `cancelRequest` dropped a redundant fetch of the request.
-- **Unit tests:** 5 files, 29 tests passing.
+- **Unit tests:** 6 files, 39 tests passing.
 - **Earlier (`52fc841`):** signed-out `/inbox` and `/profile` render `<Login stay />` in place instead of redirecting.
 
 ### Deployed (`79b6595` → `3114067` + email safety fixes)
