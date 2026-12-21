@@ -4,10 +4,13 @@ import Modal from './ui/Modal';
 import { generateBotResponse } from '../services/geminiService';
 import { api } from '../services/mockDatabase';
 import { Link, useLocation } from 'react-router-dom';
-import { Vendor } from '../types';
+import { MealSplit, MenuItem, Review, Vendor } from '../types';
 import { useLocation as useLocationCtx } from '../contexts/LocationContext';
 import { buildLocationMap, calculateVendorDistances, formatDistance } from '../utils/location';
 import { useVendors } from '../hooks/useVendors';
+import { buildChatContext } from '../utils/chatContext';
+
+const CONTEXT_TTL_MS = 5 * 60 * 1000;
 
 const HELLO = { role: 'bot' as const, text: 'Hey! Hungry? Ask me about cheap food, healthy options, or where to find pizza!' };
 
@@ -49,6 +52,7 @@ const Chatbot: React.FC = () => {
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
+    const cacheRef = useRef<{ at: number; vendors: Vendor[]; menus: MenuItem[]; reviews: Review[]; splits: MealSplit[] } | null>(null);
 
     // TanStack Query: cached vendor data (shared with VendorList, MealSplits, etc.)
     const { data: queriedVendors } = useVendors();
@@ -76,85 +80,48 @@ const Chatbot: React.FC = () => {
         setLoading(true);
 
         try {
-            // Get context for the bot safely
+            // Reuse cached vendors/menus/reviews/splits for 5 minutes to skip repeat DB round-trips
             let context = '';
             try {
-                // Fetch ALL context data in parallel
-                const [vendorsRes, menusRes, reviewsRes, splitsRes] = await Promise.all([
-                    api.vendors.getAll(),
-                    api.menus.getAll(),
-                    api.reviews.getRecent(15),
-                    api.splits.getAll()
-                ]);
-
-                let contextObj = {
-                    vendors: [] as any[],
-                    menu_items: [] as any[],
-                    recent_reviews: [] as any[],
-                    active_splits: [] as any[]
-                };
-
-                if (vendorsRes.success && vendorsRes.data) {
-                    contextObj.vendors = vendorsRes.data.map(v => ({
-                        id: v.id,
-                        name: v.name,
-                        cuisine: v.cuisine,
-                        location: v.location,
-                        price: v.avg_price_per_meal,
-                        popular_item: v.recommended_item_name
-                    }));
+                const now = Date.now();
+                let snap = cacheRef.current;
+                if (!snap || now - snap.at > CONTEXT_TTL_MS) {
+                    const [vendorsRes, menusRes, reviewsRes, splitsRes] = await Promise.all([
+                        vendors.length ? Promise.resolve({ success: true, data: vendors }) : api.vendors.getAll(),
+                        api.menus.getAll(),
+                        api.reviews.getRecent(15),
+                        api.splits.getAll(),
+                    ]);
+                    snap = {
+                        at: now,
+                        vendors: (vendorsRes.success && vendorsRes.data) || vendors,
+                        menus: (menusRes.success && menusRes.data) || [],
+                        reviews: (reviewsRes.success && reviewsRes.data) || [],
+                        splits: (splitsRes.success && splitsRes.data) || [],
+                    };
+                    cacheRef.current = snap;
                 }
 
-                if (menusRes.success && menusRes.data) {
-                    // Group menus by vendor for efficiency is implied by providing vendor_id
-                    // But to save tokens, we might just list popular ones or list with vendor_id
-                    // Let's list simplified items:
-                    contextObj.menu_items = menusRes.data.map(m => ({
-                        vendor_id: m.vendor_id,
-                        name: m.name,
-                        price: m.price,
-                        recommended: m.is_recommended
-                    }));
+                let closest: { name: string; distance: string }[] | undefined;
+                if (userCoords && locationMap.size > 0 && snap.vendors.length) {
+                    const distances = calculateVendorDistances(snap.vendors, locationMap, userCoords.latitude, userCoords.longitude);
+                    closest = [...snap.vendors]
+                        .map(v => ({ name: v.name, distance: distances.get(v.id) ?? Infinity }))
+                        .filter(v => v.distance < Infinity)
+                        .sort((a, b) => a.distance - b.distance)
+                        .slice(0, 6)
+                        .map(v => ({ name: v.name, distance: formatDistance(v.distance) }));
                 }
 
-                if (reviewsRes.success && reviewsRes.data) {
-                    contextObj.recent_reviews = reviewsRes.data.map(r => ({
-                        vendor_id: r.vendor_id,
-                        rating: r.rating,
-                        text: r.review_text.substring(0, 100) // Truncate
-                    }));
-                }
-
-                if (splitsRes.success && splitsRes.data) {
-                    contextObj.active_splits = splitsRes.data.map(s => ({
-                        vendor: s.vendor_name,
-                        dish: s.dish_name,
-                        time: s.split_time,
-                        needed: s.people_needed - (s.participants_count ?? (s.participants?.length || 0))
-                    }));
-                }
-
-                context = JSON.stringify(contextObj);
-
-                // Inject location-based context if available
-                if (userCoords && locationMap.size > 0 && vendorsRes.success && vendorsRes.data) {
-                  const distances = calculateVendorDistances(vendorsRes.data, locationMap, userCoords.latitude, userCoords.longitude);
-                  const sorted = [...vendorsRes.data]
-                    .map(v => ({ name: v.name, distance: distances.get(v.id) ?? Infinity }))
-                    .filter(v => v.distance < Infinity)
-                    .sort((a, b) => a.distance - b.distance)
-                    .slice(0, 8)
-                    .map(v => ({ name: v.name, distance: formatDistance(v.distance) }));
-
-                  const locationContext = {
-                    user_is_near: selectedLabel,
-                    closest_vendors: sorted,
-                  };
-                  // Append to existing context
-                  const parsed = JSON.parse(context);
-                  parsed.user_location = locationContext;
-                  context = JSON.stringify(parsed);
-                }
+                context = buildChatContext({
+                    question: userMsg,
+                    vendors: snap.vendors,
+                    menus: snap.menus,
+                    reviews: snap.reviews,
+                    splits: snap.splits,
+                    locationLabel: selectedLabel,
+                    closest,
+                });
             } catch (err) {
                 console.error("Error fetching context:", err);
             }
