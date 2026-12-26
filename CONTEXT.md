@@ -132,6 +132,7 @@ Food-hunt-master/
 │   ├── app.css                  # Complete design system & responsive layout
 │   └── fonts/                   # Self-hosted Anek Latin variable woff2 files
 ├── utils/
+│   ├── autoUpdate.ts            # Reloads an open app once a new release is ready and nothing is being typed
 │   ├── chatContext.ts           # Compact plain-text FoodieBot context builder (≤ 5,500 chars)
 │   ├── compressImage.ts         # Canvas API JPEG resize/compression
 │   ├── format.ts                # rs, many, day, clock, nearDay, place

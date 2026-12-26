@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './hooks/queryClient';
+import { reloadOnce, startAutoUpdate } from './utils/autoUpdate';
 import './styles/app.css';
 import App from './App';
 
@@ -16,12 +17,8 @@ declare global {
 
 // After a new release, an open tab can ask for a page file that no longer exists.
 // Reload once to get the new version.
-window.addEventListener('vite:preloadError', () => {
-  const last = Number(sessionStorage.getItem('fh_reloaded_at') || 0);
-  if (Date.now() - last < 30000) return;
-  sessionStorage.setItem('fh_reloaded_at', String(Date.now()));
-  window.location.reload();
-});
+window.addEventListener('vite:preloadError', reloadOnce);
+startAutoUpdate();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
