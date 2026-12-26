@@ -8,9 +8,11 @@ import { ChevronDown, ChevronLeft, Send } from 'lucide-react';
 import ConfirmationModal from '../components/ConfirmationModal';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { supabase } from '../services/supabase';
-import { PageLoading } from '../components/ui/LoadingSpinner';
+import { ChatSkeletons, MessageSkeletons } from '../components/ui/LoadingSpinner';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { usePageMeta } from '../hooks/usePageMeta';
+import { useInbox } from '../hooks/useUnread';
+import { useVendors } from '../hooks/useVendors';
 import { clock, nearDay } from '../utils/format';
 import { notify } from '../utils/notify';
 
@@ -49,6 +51,9 @@ const Pic: React.FC<{ url?: string; initial: string }> = ({ url, initial }) => {
         : <span className="pic" aria-hidden="true">{initial}</span>;
 };
 
+const NO_CHATS: Conversation[] = [];
+const NO_STALLS: Vendor[] = [];
+
 const Inbox: React.FC = () => {
     usePageMeta({
         title: 'Inbox — Food-Hunt',
@@ -63,10 +68,14 @@ const Inbox: React.FC = () => {
     const location = useLocation();
 
     // -- State --
-    const [conversations, setConversations] = useState<Conversation[]>([]);
+    // Shared with the unread badge, so the list is usually here before this page opens
+    const { data: conversations = NO_CHATS, isPending: loading, isError, refetch } = useInbox();
     const [activeChatId, setActiveChatId] = useState<string | null>(null);
     const [activeMessages, setActiveMessages] = useState<Message[]>([]);
-    const [loading, setLoading] = useState(true);
+    // Which chat those messages belong to. Until it matches the open one, that chat is still loading.
+    const [loadedChat, setLoadedChat] = useState<string | null>(null);
+    const openChat = useRef<string | null>(null);
+    openChat.current = activeChatId;
     const [inputText, setInputText] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
     const [fetchedUsers, setFetchedUsers] = useState<Record<string, { name: string, email: string }>>({});
@@ -92,7 +101,7 @@ const Inbox: React.FC = () => {
     });
 
     // Mentions & Scroll
-    const [vendors, setVendors] = useState<Vendor[]>([]);
+    const { data: vendors = NO_STALLS } = useVendors();
     const [mentionQuery, setMentionQuery] = useState<string | null>(null);
     const [mentionCursorPos, setMentionCursorPos] = useState<number | null>(null);
     const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -118,9 +127,6 @@ const Inbox: React.FC = () => {
             return;
         }
 
-        fetchInbox();
-        loadVendors();
-
         // Handle URL Params for direct linking
         const params = new URLSearchParams(location.search);
         const targetUserId = params.get('userId');
@@ -145,11 +151,6 @@ const Inbox: React.FC = () => {
         }
     }, [user, navigate, location.search]);
 
-    const loadVendors = async () => {
-        const res = await api.vendors.getAll();
-        if (res.success && res.data) setVendors(res.data);
-    };
-
     /** The other person in a chat, from its participant list */
     const otherIn = (c: Conversation) => (c.participants || []).find(id => id !== user?.id) || '';
 
@@ -165,31 +166,16 @@ const Inbox: React.FC = () => {
             .then(({ data }) => { if (data) setVerifiedUsers(prev => new Set(prev).add(other)); });
     }, [activeChatId, user, conversations]);
 
-    const fetchInbox = async () => {
-        if (!user) return;
-        const res = await api.messages.getInbox(user.id);
-        if (res.success && res.data) {
-            setConversations(res.data);
-        }
-        setLoading(false);
+    /** Load the list again, for the badge in the menu too */
+    const fetchInbox = () => queryClient.invalidateQueries({ queryKey: ['inbox'] });
 
-        // Fetch verification status for all conversation participants
-        if (res.data && res.data.length > 0) {
-            const otherIds = res.data.map(c => otherIn(c)).filter(Boolean);
-
-            if (otherIds.length > 0) {
-                const { data: verifiedData } = await supabase
-                    .from('users')
-                    .select('id')
-                    .in('id', otherIds)
-                    .eq('is_verified', true);
-
-                if (verifiedData) {
-                    setVerifiedUsers(new Set(verifiedData.map((u: any) => u.id)));
-                }
-            }
-        }
-    };
+    // Badges for everyone in the list. They can arrive after the chats themselves.
+    const people = conversations.map(c => otherIn(c)).filter(Boolean).sort().join();
+    useEffect(() => {
+        if (!people) return;
+        supabase.from('users').select('id').in('id', people.split(',')).eq('is_verified', true)
+            .then(({ data }) => { if (data) setVerifiedUsers(new Set(data.map((u: any) => u.id))); });
+    }, [people]);
 
     // ------------------------------------------------------------------
     // 2. Realtime Inbox Updates (e.g. New Conversation initiated by someone else)
@@ -216,26 +202,33 @@ const Inbox: React.FC = () => {
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [user]);
+    }, [user?.id]);
 
     // ------------------------------------------------------------------
     // 3. Realtime Messages for ACTIVE Chat (FIXED LOGIC)
     // ------------------------------------------------------------------
     const fetchChatMessages = React.useCallback(async (convId: string) => {
         const res = await api.messages.getChat(convId, user?.id);
-        if (res.success && res.data) {
-            setActiveMessages(res.data);
-        }
+        if (openChat.current !== convId) return; // they've moved to another chat since
+        if (res.success && res.data) setActiveMessages(res.data);
+        else notify.bad('These messages couldn’t be loaded. Check your connection and try again.');
+        setLoadedChat(convId);
     }, [user?.id]);
 
     useEffect(() => {
         if (!activeChatId || !user) return;
 
-        // 1. Initial Fetch
+        // 1. Show what we had last time at once, then get the latest
+        const saved = queryClient.getQueryData<Message[]>(['chat', user.id, activeChatId]);
+        setActiveMessages(saved || []);
+        setLoadedChat(saved ? activeChatId : null);
         fetchChatMessages(activeChatId);
 
-        // 2. Mark Read, then refresh the badge in the menu
-        api.messages.markAsRead(activeChatId, user.id).then(() => queryClient.invalidateQueries({ queryKey: ['unread'] }));
+        // 2. Mark it read, then refresh the badge in the menu. Nothing to save if it's read already.
+        const conv = conversations.find(c => c.id === activeChatId);
+        const last = conv?.last_message;
+        const isRead = conv && !conv.unread_counts?.[user.id] && (!last || last.is_read || last.sender_id === user.id);
+        if (!isRead) api.messages.markAsRead(activeChatId, user.id).then(fetchInbox);
 
         // 3. Subscribe
         // Use a unique channel name per active chat to avoid mixing listeners!
@@ -252,6 +245,8 @@ const Inbox: React.FC = () => {
                 },
                 (payload) => {
                     const newMsg = payload.new as Message;
+                    // A join request needs its Accept and Decline buttons, which come with a full load
+                    if (newMsg.request_id) { fetchChatMessages(activeChatId); return; }
 
                     setActiveMessages((prevMessages) => {
                         // If this is my own message arriving via Realtime, replace any temp (optimistic) messages
@@ -282,7 +277,13 @@ const Inbox: React.FC = () => {
             supabase.removeChannel(channel);
         };
 
-    }, [activeChatId, user, fetchChatMessages]);
+    }, [activeChatId, user?.id, fetchChatMessages]);
+
+    // Keep this chat for the next time it's opened
+    useEffect(() => {
+        if (!user || !loadedChat || loadedChat !== activeChatId) return;
+        queryClient.setQueryData(['chat', user.id, loadedChat], activeMessages.filter(m => !m.id.startsWith('temp-')));
+    }, [activeMessages, loadedChat, activeChatId, user?.id]);
 
 
     // ------------------------------------------------------------------
@@ -545,17 +546,17 @@ const Inbox: React.FC = () => {
         }
         setIsSelectionMode(false);
         setSelectedChats(new Set());
+        ids.forEach(id => queryClient.removeQueries({ queryKey: ['chat', user.id, id] }));
         fetchInbox();
         if (activeChatId && ids.has(activeChatId)) setActiveChatId(null);
-        queryClient.invalidateQueries({ queryKey: ['unread'] });
     };
 
     const performClearInbox = async () => {
         if (!user) return;
         await api.messages.clearAll(user.id);
+        queryClient.removeQueries({ queryKey: ['chat', user.id] });
         fetchInbox();
         setActiveChatId(null);
-        queryClient.invalidateQueries({ queryKey: ['unread'] });
     };
 
     const askToDelete = (ids: Set<string>, message: string) => setConfirmModal({
@@ -575,6 +576,7 @@ const Inbox: React.FC = () => {
                 fetchChatMessages(activeChatId!);
             } else {
                 notify.ok('Request declined. The chat was removed.');
+                queryClient.removeQueries({ queryKey: ['chat', user!.id, activeChatId] });
                 setActiveChatId(null);
                 setActiveMessages([]);
             }
@@ -585,8 +587,6 @@ const Inbox: React.FC = () => {
     };
 
     // --- Render ---
-    if (loading) return <PageLoading title="Inbox" message="Opening your inbox…" />;
-
     const activeConversation = conversations.find(c => c.id === activeChatId);
     let displayInfo = activeConversation ? getConversationInfo(activeConversation) : null;
 
@@ -657,7 +657,7 @@ const Inbox: React.FC = () => {
                             aria-pressed={isSelectionMode ? selectedChats.has(conv.id) : undefined}
                             onClick={() => {
                                 if (isSelectionMode) toggleChatSelection(conv.id);
-                                else if (activeChatId !== conv.id) { setActiveChatId(conv.id); setActiveMessages([]); }
+                                else setActiveChatId(conv.id);
                             }}
                         >
                             {isSelectionMode ? <input type="checkbox" readOnly tabIndex={-1} aria-hidden="true" checked={selectedChats.has(conv.id)} style={{ pointerEvents: 'none', alignSelf: 'center' }} /> : <Pic url={person.avatar} initial={person.initial} />}
@@ -671,7 +671,9 @@ const Inbox: React.FC = () => {
                         </button>
                     );
                 })}
-                {conversations.length === 0 && <p className="soft" style={{ padding: '8px 20px' }}>No chats yet. Join a split to start one.</p>}
+                {loading && <><p className="vh" role="status">Opening your inbox…</p><ChatSkeletons /></>}
+                {isError && !conversations.length && <p className="soft" style={{ padding: '8px 20px' }}>Your chats couldn’t be loaded. <button className="plain" onClick={() => refetch()}>Try again</button></p>}
+                {!loading && !isError && conversations.length === 0 && <p className="soft" style={{ padding: '8px 20px' }}>No chats yet. Join a split to start one.</p>}
             </div>
 
             <section className="thread" aria-label="Conversation">
@@ -687,7 +689,8 @@ const Inbox: React.FC = () => {
                         </header>
 
                         <div className="msgs" onScroll={handleScroll} ref={scrollContainerRef} aria-live="polite">
-                            {activeMessages.map((msg, idx) => {
+                            {loadedChat !== activeChatId && <><p className="vh">Loading messages…</p><MessageSkeletons /></>}
+                            {loadedChat === activeChatId && activeMessages.map((msg, idx) => {
                                 const isMe = msg.sender_id === user?.id;
                                 const newDay = idx === 0 || new Date(msg.created_at).toDateString() !== new Date(activeMessages[idx - 1].created_at).toDateString();
                                 const pending = msg.request_id && !isMe && msg.request_status === 'pending';

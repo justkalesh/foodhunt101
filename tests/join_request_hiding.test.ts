@@ -6,16 +6,19 @@ vi.mock('../services/supabase', () => ({
   supabase: {
     from(table: string) {
       const tests: ((r: any) => boolean)[] = [];
-      let head = false, order: string | null = null;
+      let head = false, withRequest = false, inner = false, order: string | null = null;
       const q: any = {
-        select: (_: string, o: any = {}) => (head = !!o.head, q),
-        eq: (k: string, v: any) => (tests.push(r => r[k] === v), q),
+        // The real API can bring each message's join request along with it
+        select: (cols: string, o: any = {}) => (head = !!o.head, withRequest = cols.includes('request:split_join_requests'), inner = cols.includes('!inner'), q),
+        eq: (k: string, v: any) => (tests.push(r => k.split('.').reduce((o, part) => o?.[part], r) === v), q),
         in: (k: string, v: any[]) => (tests.push(r => v.includes(r[k])), q),
         not: (k: string, _op: string, list: string) => (tests.push(r => !list.slice(1, -1).split(',').includes(r[k])), q),
         contains: (k: string, v: any[]) => (tests.push(r => v.every(x => r[k].includes(x))), q),
         order: (k: string) => (order = k, q),
         then: (ok: any) => Promise.resolve().then(() => {
-          const rows = (db[table] || []).filter(r => tests.every(t => t(r)));
+          const rows = (db[table] || [])
+            .map(r => withRequest ? { ...r, request: db.split_join_requests.find(x => x.id === r.request_id) ?? null } : r)
+            .filter(r => (!inner || r.request) && tests.every(t => t(r)));
           return head ? { data: null, count: rows.length, error: null } : { data: rows.map(r => ({ ...r })), error: null };
         }).then(ok),
       };
@@ -66,6 +69,11 @@ describe('join requests stay hidden from the asker until accepted', () => {
   it('shows the host everything straight away', async () => {
     expect((await api.messages.getInbox('host1')).data!.map(c => c.id)).toEqual(['c1']);
     expect((await api.messages.getChat('c1', 'host1')).data!.map(m => m.id)).toEqual(['m1']);
+  });
+
+  it('tells the host whether a request still needs an answer', async () => {
+    expect((await api.messages.getChat('c1', 'host1')).data![0].request_status).toBe('pending');
+    expect((await api.messages.getChat('c3', 'host3')).data![0].request_status).toBe('accepted');
   });
 
   it('shows everything once the host accepts', async () => {

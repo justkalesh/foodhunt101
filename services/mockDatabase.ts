@@ -36,10 +36,10 @@ const isUserParticipant = async (splitId: string, userId: string): Promise<boole
  */
 export const hiddenUntilAccepted = async (userId: string): Promise<{ messages: Set<string>; chats: Set<string> }> => {
   const hidden = { messages: new Set<string>(), chats: new Set<string>() };
-  const { data: pending } = await supabase.from('split_join_requests').select('id').eq('requester_id', userId).eq('status', 'pending');
-  if (!pending?.length) return hidden;
-  const { data: asks } = await supabase.from('messages').select('id, conversation_id')
-    .in('request_id', pending.map(r => r.id)).eq('sender_id', userId);
+  // Every request to the database takes about a third of a second, so get both tables in one
+  const { data: asks } = await supabase.from('messages').select('id, conversation_id, request:split_join_requests!inner(status)')
+    .eq('sender_id', userId).eq('request.status', 'pending');
+  if (!asks?.length) return hidden;
   for (const m of asks || []) hidden.messages.add(m.id);
   const chats = [...new Set((asks || []).map(m => m.conversation_id))];
   await Promise.all(chats.map(async chat => {
@@ -969,14 +969,16 @@ export const api = {
   messages: {
     getInbox: async (userId: string): Promise<GenericResponse<Conversation[]>> => {
       try {
-        const { data, error } = await supabase
-          .from('conversations')
-          .select('*')
-          .contains('participants', [userId])
-          .order('updated_at', { ascending: false });
+        const [{ data, error }, hidden] = await Promise.all([
+          supabase
+            .from('conversations')
+            .select('*')
+            .contains('participants', [userId])
+            .order('updated_at', { ascending: false }),
+          hiddenUntilAccepted(userId),
+        ]);
 
         if (error) throw error;
-        const hidden = await hiddenUntilAccepted(userId);
         return { success: true, message: 'Fetched inbox.', data: (data as Conversation[]).filter(c => !hidden.chats.has(c.id)) };
       } catch (error: any) {
         return { success: false, message: error.message };
@@ -986,59 +988,18 @@ export const api = {
     /** Messages in a chat. Pass who is reading so their own unanswered join requests stay hidden. */
     getConversation: async (conversationId: string, viewerId?: string): Promise<GenericResponse<Message[]>> => {
       try {
+        // One request for everything: the messages, the join requests behind them and when those splits are
         const { data, error } = await supabase
           .from('messages')
-          .select('*')
+          .select('*, request:split_join_requests(status, split:meal_splits(split_time))')
           .eq('conversation_id', conversationId)
           .order('created_at', { ascending: true });
 
         if (error) throw error;
 
-        // Enrich messages that have a request_id with the actual request status
-        const hidden = viewerId ? (await hiddenUntilAccepted(viewerId)).messages : new Set<string>();
-        const messages = ((data || []) as Message[]).filter(m => !hidden.has(m.id));
-        const requestIds = messages.filter(m => m.request_id).map(m => m.request_id!);
-
-        if (requestIds.length > 0) {
-          const { data: requests } = await supabase
-            .from('split_join_requests')
-            .select('id, status, split_id')
-            .in('id', requestIds);
-
-          if (requests) {
-            const statusMap: Record<string, string> = {};
-            const splitIdMap: Record<string, string> = {};
-            for (const req of requests) {
-              statusMap[req.id] = req.status;
-              splitIdMap[req.id] = req.split_id;
-            }
-
-            // Fetch split_time for each referenced split
-            const uniqueSplitIds = [...new Set(Object.values(splitIdMap))];
-            const splitTimeMap: Record<string, string> = {};
-            if (uniqueSplitIds.length > 0) {
-              const { data: splits } = await supabase
-                .from('meal_splits')
-                .select('id, split_time')
-                .in('id', uniqueSplitIds);
-              if (splits) {
-                for (const s of splits) {
-                  if (s.split_time) splitTimeMap[s.id] = s.split_time;
-                }
-              }
-            }
-
-            for (const msg of messages) {
-              if (msg.request_id && statusMap[msg.request_id]) {
-                msg.request_status = statusMap[msg.request_id] as 'pending' | 'accepted' | 'rejected';
-                const splitId = splitIdMap[msg.request_id];
-                if (splitId && splitTimeMap[splitId]) {
-                  msg.split_time = splitTimeMap[splitId];
-                }
-              }
-            }
-          }
-        }
+        const messages = ((data || []) as any[])
+          .filter(m => !(viewerId && m.sender_id === viewerId && m.request?.status === 'pending'))
+          .map(({ request, ...m }) => ({ ...m, request_status: request?.status, split_time: request?.split?.split_time ?? undefined }) as Message);
 
         return { success: true, message: 'Fetched messages.', data: messages };
       } catch (error: any) {

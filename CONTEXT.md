@@ -94,7 +94,7 @@ Food-hunt-master/
 │   ├── useProfile.ts            # useProfile, useActivity, useUpdateProfile
 │   ├── usePushNotifications.ts  # FCM registration & foreground messages
 │   ├── useSplits.ts             # useSplits, useMyRequests, useRequestJoin, useCreateSplit
-│   ├── useUnread.ts             # Realtime unread message count badge
+│   ├── useUnread.ts             # useInbox (chat list, shared) and the unread badge
 │   ├── useUserLocation.ts       # Geolocation + saved addresses
 │   ├── useVendorRealtime.ts     # Realtime vendor status updates
 │   └── useVendors.ts            # useVendors, useVendor, useVendorReviews, useMenuItems, useDishNames, useAddReview

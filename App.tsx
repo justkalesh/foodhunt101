@@ -11,7 +11,7 @@ import ScrollToTop from './components/ScrollToTop';
 import CookieBanner from './components/CookieBanner';
 import InstallAppPopup from './components/InstallAppPopup';
 import OfflineBanner from './components/OfflineBanner';
-import { PageLoading } from './components/ui/LoadingSpinner';
+import { InboxLoading, PageLoading } from './components/ui/LoadingSpinner';
 import { usePushNotifications } from './hooks/usePushNotifications';
 import Home from './pages/Home';
 
@@ -84,7 +84,7 @@ const AppContent: React.FC = () => {
       <OfflineBanner />
       <Navbar />
       <main id="main" tabIndex={-1} style={{ outline: 0 }}>
-        <Suspense fallback={<PageLoading />}>
+        <Suspense fallback={page === 'inbox' ? <InboxLoading /> : <PageLoading />}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
