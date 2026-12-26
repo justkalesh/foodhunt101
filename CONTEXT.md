@@ -142,7 +142,7 @@ Food-hunt-master/
 │   ├── search.ts                # Forgiving typo/prefix search & suggestions
 │   ├── uploadImage.ts           # Supabase Storage upload/delete (bucket: images)
 │   └── vendorStatus.ts          # Live/usual traffic helpers
-├── migrations/                  # 12 SQL migration files
+├── migrations/                  # 14 SQL migration files
 │   ├── 001_phase1_security_fixes.sql
 │   ├── 002_phase2_scalability.sql
 │   ├── 002a_create_split_participants.sql
@@ -154,7 +154,9 @@ Food-hunt-master/
 │   ├── 005_location_support.sql
 │   ├── 006_protect_user_role.sql
 │   ├── 007_add_fk_cascades.sql
-│   └── 008_college_email_verification.sql
+│   ├── 008_college_email_verification.sql
+│   ├── 009_access_rules_and_split_functions.sql
+│   └── 010_image_storage_rules.sql
 ├── tests/
 │   ├── chat_context.test.ts     # FoodieBot compact context builder tests
 │   ├── college_email.test.ts    # @lpu.in email verification tests
@@ -175,7 +177,7 @@ Food-hunt-master/
 ├── wrangler.toml                # Cloudflare Pages config (nodejs_compat)
 ├── firebase.json / .firebaserc / firestore.rules / firestore.indexes.json # Legacy Firebase config
 ├── supabase_schema.sql          # Legacy database schema (v1)
-├── supabase_schema_v2.sql       # Consolidated base schema (v2; combine with 005–008)
+├── supabase_schema_v2.sql       # Consolidated base schema (v2; combine with 005–010)
 ├── metadata.json                # App metadata
 ├── tsconfig.json                # TypeScript config
 └── package.json                 # Dependencies & scripts
@@ -265,6 +267,8 @@ npx cap run android
    ```
 8. **Signed-out tab lock** — Opening `/inbox` or `/profile` while signed out (or disabled) renders `<Login stay />` in place instead of redirecting (commit `52fc841`).
 9. **Chat deletion on split decline/leave** — Declining a join request deletes the conversation for both users. Confirmed as **intended behavior**.
+   - Accept, decline, withdraw and leave are database functions (`answer_split_request`, `withdraw_split_request`, `leave_split` in migration `009`), called with `supabase.rpc()`. They check the caller and the free spots, and run in one transaction. The app can't write other people's rows directly.
+   - `is_closed` means finished or cancelled. A **full** split stays open (count the participants), so members still see it and leaving frees a spot.
 10. **PWA install prompt** — `useInstallPrompt` listens for `beforeinstallprompt` at module load and detects iOS/Android/in-app browsers. Dismissal snoozes for **7 days** in `localStorage` (`fh_install_dismissed_at`).
 11. **No zoom in the installed app only** — An inline script in `index.html`, run before the first paint, detects the installed app: a `display-mode` of `standalone`, `fullscreen`, `minimal-ui` or `window-controls-overlay`, iOS `navigator.standalone`, or the Capacitor app. It then adds `html.app` and switches the viewport to `maximum-scale=1, user-scalable=no`. It blocks iOS `gesturestart`/`gesturechange`, two-finger `touchmove`, Ctrl/⌘ + wheel and trackpad pinch, and Ctrl/⌘ with `+` `−` `0`. CSS sets `html.app, html.app body { touch-action: pan-x pan-y; }`. **Normal browser tabs keep zoom on purpose** (accessibility), with `touch-action: manipulation` stopping only double-tap zoom. Android's "Force enable zoom" accessibility setting still overrides it, as intended.
 12. **Split requests show their progress** — Tapping **Ask to join** or **Withdraw** in `MealSplits.tsx` turns the button into a disabled spinner ("Sending…" / "Withdrawing…", `busy` state, `.btnspin`), so slow connections get clear feedback and double taps are ignored. One toast per split (id `split-<splitId>`) shows "Sending your request…" / "Withdrawing your request…" and is **updated in place** (`notify.working` → `notify.ok` / `notify.bad` with the same id). On success, the button and toast change together; on failure, the toast shows the error and the button returns. Request IDs are kept in a ref (`requestIds`), so Withdraw needs no lookup (it falls back to `getMyRequests` if needed), and the feed isn't reloaded. `myRequests` holds **pending** requests only. *(Replaced the brief "instant swap in the background" version from `45ba080`, which on slow internet stacked toasts and changed the button before saving finished.)*
@@ -274,11 +278,13 @@ npx cap run android
 
 ## Database Schema & Migrations
 
-Consolidated base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) (UUID `users.id`, `split_participants` join table, `public_profiles` view, `is_admin()`, RLS policies). Migrations `005`–`008` add:
+Consolidated base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) (UUID `users.id`, `split_participants` join table, `is_admin()`, RLS policies). Migrations `005`–`010` add:
 - `005_location_support.sql` — `campus_locations` (seeded LPU spots) and `user_addresses`
 - `006_protect_user_role.sql` — `trg_protect_user_sensitive_columns` trigger preventing self-escalation of `role`, `is_disabled`, `loyalty_points`
 - `007_add_fk_cascades.sql` — `ON DELETE CASCADE` / `SET NULL` fixes for user/vendor deletion
 - `008_college_email_verification.sql` — private `college_email_verifications` table (service_role only), clears legacy simulated Aadhaar badges, extends trigger to cover `is_verified` and `INSERT`. **Applied on live Supabase** (confirmed by OTP testing).
+- `009_access_rules_and_split_functions.sql` — people can only post as themselves, bans block every write (restrictive policies), admins can delete reviews and cancel splits, split functions, a trigger that keeps stall ratings, and the welcome message. Drops `public_profiles`. **Applied on live Supabase (27 Dec).**
+- `010_image_storage_rules.sql` — members manage only their own profile photos in the `images` bucket, admins manage everything. **Applied on live Supabase (27 Dec).**
 
 ---
 

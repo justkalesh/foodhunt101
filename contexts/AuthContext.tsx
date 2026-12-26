@@ -197,16 +197,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { error: profileError } = await supabase.from('users').insert(newUser);
       if (profileError) throw profileError;
 
-      // Welcome Message
-      try {
-        // Resolve admin email to user ID first
-        const adminRes = await api.users.search('foodhunt101lpu@gmail.com');
-        if (adminRes.success && adminRes.data) {
-          await api.messages.send(adminRes.data.id, newUser.id, `Welcome to Food Hunt! 🍕\n\nWe're thrilled to have you join our campus food community. Start exploring vendors, join meal splits, and save money while making new friends!\n\nHappy eating!`);
-        }
-      } catch (e) {
-        // Welcome message is non-critical, silently ignore failures
-      }
+      // Welcome message from the team account. Not critical, so a failure is ignored.
+      await supabase.rpc('send_welcome_message');
 
       // Notify Admin
       try {
@@ -283,16 +275,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { error: profileError } = await supabase.from('users').insert(newUser);
       if (profileError) throw profileError;
 
-      // Welcome Message
-      try {
-        // Resolve admin email to user ID first
-        const adminRes = await api.users.search('foodhunt101lpu@gmail.com');
-        if (adminRes.success && adminRes.data) {
-          await api.messages.send(adminRes.data.id, newUser.id, `Welcome to Food Hunt! 🍕\n\nWe're thrilled to have you join our campus food community. Start exploring vendors, join meal splits, and save money while making new friends!\n\nHappy eating!`);
-        }
-      } catch (e) {
-        // Welcome message is non-critical, silently ignore failures
-      }
+      // Welcome message from the team account. Not critical, so a failure is ignored.
+      await supabase.rpc('send_welcome_message');
 
       setUser(newUser);
       setNeedsCompletion(false);

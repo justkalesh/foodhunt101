@@ -395,7 +395,7 @@ const MealSplits: React.FC = () => {
 
     switch (pendingAction.type) {
       case 'leave':
-        res = await api.splits.leave(pendingAction.split.id, user.id);
+        res = await api.splits.leave(pendingAction.split.id);
         if (res.success) {
           updateUser({ ...user, active_split_id: null });
         }

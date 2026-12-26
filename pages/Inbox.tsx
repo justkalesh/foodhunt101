@@ -507,7 +507,7 @@ const Inbox: React.FC = () => {
     const loadActiveSplits = async () => {
         const res = await api.splits.getAll();
         if (res.success && res.data) {
-            setActiveSplits(res.data.filter(s => !s.is_closed));
+            setActiveSplits(res.data.filter(s => !s.is_closed && (s.participants_count || 0) < s.people_needed && !(s.split_time && new Date(s.split_time) < new Date())));
         }
     };
 

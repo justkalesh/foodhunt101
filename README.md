@@ -135,7 +135,7 @@ Food-hunt-master/
 │   ├── search.ts             # Forgiving typo/prefix search & suggestions
 │   ├── uploadImage.ts        # Supabase Storage upload/delete
 │   └── vendorStatus.ts       # Traffic level display helpers
-├── migrations/               # 12 SQL migration files (001–008 incl. 002a–002d)
+├── migrations/               # 14 SQL migration files (001–010 incl. 002a–002d)
 ├── tests/
 │   ├── chat_context.test.ts  # FoodieBot compact context builder tests
 │   ├── college_email.test.ts # @lpu.in OTP verification unit tests
@@ -162,7 +162,7 @@ Food-hunt-master/
 
 ## Database Schema (Supabase / PostgreSQL)
 
-Base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) plus migrations `005`–`008` (`campus_locations`, `user_addresses`, `college_email_verifications`, `ON DELETE` cascades, and sensitive-column trigger). A `public_profiles` view also exists (`id, name, semester, role, pfp_url, loyalty_points`, granted to `authenticated`).
+Base schema: [supabase_schema_v2.sql](supabase_schema_v2.sql) plus migrations `005`–`010` (`campus_locations`, `user_addresses`, `college_email_verifications`, `ON DELETE` cascades, and sensitive-column trigger). Migration `009` holds the access rules and split functions, and `010` the picture storage rules. The old `public_profiles` view is gone.
 
 ```mermaid
 erDiagram
@@ -482,7 +482,7 @@ Defined in [utils/sanitize.ts](utils/sanitize.ts):
 
 ## Row Level Security (RLS)
 
-Reflects [supabase_schema_v2.sql](supabase_schema_v2.sql) plus migrations `005`–`008`:
+Reflects [supabase_schema_v2.sql](supabase_schema_v2.sql) plus migrations `005`–`010`:
 
 | Table | SELECT | INSERT | UPDATE | DELETE |
 | --- | --- | --- | --- | --- |

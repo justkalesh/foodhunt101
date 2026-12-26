@@ -15,16 +15,6 @@ const getRateLimitSlot = () => {
   return Math.floor(hour / 3);
 };
 
-// Helper to get participant user IDs from split_participants
-const getParticipantIds = async (splitId: string): Promise<string[]> => {
-  const { data } = await supabase
-    .from('split_participants')
-    .select('user_id')
-    .eq('split_id', splitId)
-    .eq('status', 'joined');
-  return (data || []).map(p => p.user_id);
-};
-
 // Helper to check if user is participant
 const isUserParticipant = async (splitId: string, userId: string): Promise<boolean> => {
   const { data } = await supabase
@@ -493,21 +483,7 @@ export const api = {
           await supabase.from('users').update({ loyalty_points: (user.loyalty_points || 0) + 5 }).eq('id', userId);
         }
 
-        // Recalculate vendor's rating_avg and rating_count
-        const { data: allReviews } = await supabase
-          .from('reviews')
-          .select('rating')
-          .eq('vendor_id', vendorId);
-
-        if (allReviews && allReviews.length > 0) {
-          const totalRating = allReviews.reduce((sum: number, r: any) => sum + r.rating, 0);
-          const newAvg = parseFloat((totalRating / allReviews.length).toFixed(1));
-          await supabase.from('vendors').update({
-            rating_avg: newAvg,
-            rating_count: allReviews.length
-          }).eq('id', vendorId);
-        }
-
+        // The stall's rating is updated by a database trigger (migration 009)
         return { success: true, message: 'Review posted. +5 Loyalty Points!', data: data as Review };
       } catch (error: any) {
         return { success: false, message: error.message };
@@ -600,34 +576,11 @@ export const api = {
 
     deleteReview: async (reviewId: string): Promise<GenericResponse<null>> => {
       try {
-        // Get vendor_id before deleting
-        const { data: review } = await supabase.from('reviews').select('vendor_id').eq('id', reviewId).single();
-
-        const { error } = await supabase.from('reviews').delete().eq('id', reviewId);
+        // The stall's rating is updated by a database trigger (migration 009)
+        const { data, error } = await supabase.from('reviews').delete().eq('id', reviewId).select('id');
         if (error) throw error;
-
-        // Recalculate vendor's rating_avg and rating_count
-        if (review?.vendor_id) {
-          const { data: allReviews } = await supabase
-            .from('reviews')
-            .select('rating')
-            .eq('vendor_id', review.vendor_id);
-
-          if (allReviews && allReviews.length > 0) {
-            const totalRating = allReviews.reduce((sum: number, r: any) => sum + r.rating, 0);
-            const newAvg = parseFloat((totalRating / allReviews.length).toFixed(1));
-            await supabase.from('vendors').update({
-              rating_avg: newAvg,
-              rating_count: allReviews.length
-            }).eq('id', review.vendor_id);
-          } else {
-            // No reviews left, reset to 0
-            await supabase.from('vendors').update({
-              rating_avg: 0,
-              rating_count: 0
-            }).eq('id', review.vendor_id);
-          }
-        }
+        // The database skips rows you may not delete, without an error
+        if (!data?.length) return { success: false, message: 'That review couldn’t be deleted.' };
 
         return { success: true, message: 'Review deleted.' };
       } catch (error: any) {
@@ -739,7 +692,7 @@ export const api = {
         const [{ count, error: countError }, { data: split }, alreadyJoined] = await Promise.all([
           supabase.from('split_join_requests').select('*', { count: 'exact', head: true })
             .eq('requester_id', userId).gte('created_at', startOfSlot.toISOString()),
-          supabase.from('meal_splits').select('creator_id, dish_name, vendor_name, split_time').eq('id', splitId).single(),
+          supabase.from('meal_splits').select('creator_id, dish_name, vendor_name, split_time, is_closed').eq('id', splitId).single(),
           isUserParticipant(splitId, userId),
         ]);
 
@@ -749,6 +702,7 @@ export const api = {
           return { success: false, message: 'Rate limit exceeded: You can only request 5 splits in this 3-hour slot.' };
         }
         if (!split) return { success: false, message: 'Split not found' };
+        if (split.is_closed) return { success: false, message: 'This split has closed.' };
         if (alreadyJoined) return { success: false, message: 'You have already joined this split.' };
 
         // 3. Create Request
@@ -772,7 +726,7 @@ export const api = {
         const chatId = [userId, split.creator_id].sort().join('_');
 
         const [{ data: existingChat }, { data: people }] = await Promise.all([
-          supabase.from('conversations').select('id').eq('id', chatId).maybeSingle(),
+          supabase.from('conversations').select('id, unread_counts').eq('id', chatId).maybeSingle(),
           supabase.from('users').select('id,name,email').in('id', [userId, split.creator_id]),
         ]);
         if (!existingChat) {
@@ -797,6 +751,7 @@ export const api = {
           }),
           supabase.from('conversations').update({
             last_message: { content, sender_id: userId, created_at: new Date().toISOString(), is_read: false },
+            unread_counts: { ...existingChat?.unread_counts, [split.creator_id]: (existingChat?.unread_counts?.[split.creator_id] || 0) + 1 },
             updated_at: new Date().toISOString()
           }).eq('id', chatId),
         ]);
@@ -810,45 +765,9 @@ export const api = {
 
     cancelRequest: async (requestId: string): Promise<GenericResponse<null>> => {
       try {
-        let conversationId = null;
-
-        // 1. Find the request message. It points at the request, so it has to go first.
-        const { data: message } = await supabase.from('messages').select('id, conversation_id').eq('request_id', requestId).maybeSingle();
-        if (message) {
-          conversationId = message.conversation_id;
-          await supabase.from('messages').delete().eq('id', message.id);
-        }
-
-        // 4. Delete Request (Now safe if FK was the issue)
-        const { error } = await supabase.from('split_join_requests').delete().eq('id', requestId);
+        // One step on the server (migration 009): removes the request and its message, then tidies the chat
+        const { error } = await supabase.rpc('withdraw_split_request', { p_request: requestId });
         if (error) throw error;
-
-        // 5. Check if conversation is empty and clean up
-        if (conversationId) {
-          const { count, data: remainingMessages } = await supabase
-            .from('messages')
-            .select('*', { count: 'exact' })
-            .eq('conversation_id', conversationId)
-            .order('created_at', { ascending: false })
-            .limit(1);
-
-          if (count === 0 || !remainingMessages || remainingMessages.length === 0) {
-            await supabase.from('conversations').delete().eq('id', conversationId);
-          } else {
-            // Conversation not empty, update last_message to the new latest one
-            const newLastMsg = remainingMessages[0];
-            await supabase.from('conversations').update({
-              last_message: {
-                content: newLastMsg.content,
-                sender_id: newLastMsg.sender_id,
-                created_at: newLastMsg.created_at,
-                is_read: newLastMsg.is_read
-              },
-              updated_at: newLastMsg.created_at
-            }).eq('id', conversationId);
-          }
-        }
-
         return { success: true, message: 'Request cancelled.' };
       } catch (error: any) {
         return { success: false, message: error.message };
@@ -857,80 +776,10 @@ export const api = {
 
     respondToRequest: async (requestId: string, status: 'accepted' | 'rejected'): Promise<GenericResponse<null>> => {
       try {
-        const { data: req, error: fetchError } = await supabase.from('split_join_requests').select('*').eq('id', requestId).single();
-        if (fetchError || !req) return { success: false, message: 'Request not found.' };
-
-        // Get the message linked to this request (to find the conversation)
-        const { data: requestMessage } = await supabase.from('messages').select('id, conversation_id, sender_id, receiver_id').eq('request_id', requestId).single();
-
-        if (status === 'rejected') {
-          // Update request status
-          await supabase.from('split_join_requests').update({ status: 'rejected' }).eq('id', requestId);
-
-          // Delete the entire conversation between these users
-          if (requestMessage?.conversation_id) {
-            // First delete all messages in the conversation
-            await supabase.from('messages').delete().eq('conversation_id', requestMessage.conversation_id);
-            // Then delete the conversation itself
-            await supabase.from('conversations').delete().eq('id', requestMessage.conversation_id);
-          }
-
-          return { success: true, message: 'Request declined. Chat removed.' };
-        }
-
-        if (status === 'accepted') {
-          const { data: split } = await supabase.from('meal_splits').select('*').eq('id', req.split_id).single();
-          if (!split) return { success: false, message: 'Split not found.' };
-
-          // Check if already joined via split_participants
-          const alreadyJoined = await isUserParticipant(req.split_id, req.requester_id);
-          if (alreadyJoined) {
-            await supabase.from('split_join_requests').update({ status: 'accepted' }).eq('id', requestId);
-            return { success: true, message: 'Already joined.' };
-          }
-
-          // Add user to split_participants
-          const { error: insertError } = await supabase.from('split_participants').insert({
-            split_id: req.split_id,
-            user_id: req.requester_id,
-            status: 'joined'
-          });
-
-          if (insertError && insertError.code !== '23505') throw insertError; // Ignore duplicate key
-
-          // Check if split is now full
-          const participantCount = await getParticipantCount(req.split_id);
-          const isClosed = participantCount >= split.people_needed;
-
-          if (isClosed) {
-            await supabase.from('meal_splits').update({ is_closed: true }).eq('id', req.split_id);
-          }
-
-          await supabase.from('split_join_requests').update({ status: 'accepted' }).eq('id', requestId);
-
-          // Send auto-acceptance message to the requester
-          if (requestMessage?.conversation_id) {
-            const acceptMessage = `Hey! Great news 🎉 I'd be delighted to have you join my split for ${split.dish_name}! See you there! 🍕`;
-
-            await supabase.from('messages').insert({
-              conversation_id: requestMessage.conversation_id,
-              sender_id: split.creator_id,
-              receiver_id: req.requester_id,
-              content: acceptMessage
-            });
-
-            // Update conversation last_message
-            await supabase.from('conversations').update({
-              last_message: { content: acceptMessage, sender_id: split.creator_id, created_at: new Date().toISOString(), is_read: false },
-              updated_at: new Date().toISOString()
-            }).eq('id', requestMessage.conversation_id);
-          }
-
-          return { success: true, message: 'Request accepted, user joined.' };
-        }
-
-        return { success: false, message: 'Invalid status' };
-
+        // One step on the server (migration 009): checks the host and the free spots, then updates the chat
+        const { error } = await supabase.rpc('answer_split_request', { p_request: requestId, p_accept: status === 'accepted' });
+        if (error) throw error;
+        return { success: true, message: status === 'accepted' ? 'Request accepted, user joined.' : 'Request declined. Chat removed.' };
       } catch (error: any) {
         return { success: false, message: error.message };
       }
@@ -1026,53 +875,11 @@ export const api = {
       return { success: false, message: 'Please use Request to Join.' };
     },
 
-    leave: async (splitId: string, userId: string): Promise<GenericResponse<null>> => {
+    leave: async (splitId: string): Promise<GenericResponse<null>> => {
       try {
-        await supabase.from('users').update({ active_split_id: null }).eq('id', userId);
-
-        const { data: split, error: fetchError } = await supabase.from('meal_splits').select('*').eq('id', splitId).maybeSingle();
-
-        if (fetchError || !split) return { success: true, message: 'Left split (cleanup).' };
-
-        // Remove user from split_participants
-        await supabase.from('split_participants')
-          .update({ status: 'left' })
-          .eq('split_id', splitId)
-          .eq('user_id', userId);
-
-        // Get remaining participants
-        const participantIds = await getParticipantIds(splitId);
-
-        if (participantIds.length === 0) {
-          // No participants left, close the split
-          await supabase.from('meal_splits').update({ is_closed: true }).eq('id', splitId);
-          return { success: true, message: 'Left and split deleted (empty).' };
-        }
-
-        // Transfer ownership if creator left
-        if (split.creator_id === userId) {
-          const newCreatorId = participantIds[0];
-          const { data: newCreator } = await supabase.from('users').select('name').eq('id', newCreatorId).single();
-          if (newCreator) {
-            await supabase.from('meal_splits').update({
-              creator_id: newCreatorId,
-              creator_name: newCreator.name
-            }).eq('id', splitId);
-          }
-        }
-
-        // Check if split should be closed (full)
-        const isClosed = participantIds.length >= split.people_needed;
-        if (isClosed) {
-          await supabase.from('meal_splits').update({ is_closed: true }).eq('id', splitId);
-        }
-
-        // Clean up conversation if user was not creator
-        if (split.creator_id !== userId) {
-          const chatId = [userId, split.creator_id].sort().join('_');
-          await supabase.from('conversations').delete().eq('id', chatId);
-        }
-
+        // One step on the server (migration 009): frees the spot, and passes the split on if the host leaves
+        const { error } = await supabase.rpc('leave_split', { p_split: splitId });
+        if (error) throw error;
         return { success: true, message: 'Left split successfully.' };
       } catch (error: any) {
         return { success: false, message: error.message };
@@ -1095,11 +902,13 @@ export const api = {
     delete: async (splitId: string): Promise<GenericResponse<null>> => {
       try {
         // Soft Delete logic (Archive) to bypass Foreign Key constraints
-        const { error } = await supabase.from('meal_splits').update({
+        const { data, error } = await supabase.from('meal_splits').update({
           is_closed: true,
-        }).eq('id', splitId);
+        }).eq('id', splitId).select('id');
 
         if (error) throw error;
+        // The database skips splits you may not change, without an error
+        if (!data?.length) return { success: false, message: 'Only the host can cancel this split.' };
         return { success: true, message: 'Split deleted successfully.' };
       } catch (error: any) {
         return { success: false, message: error.message };

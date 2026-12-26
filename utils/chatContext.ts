@@ -116,6 +116,7 @@ export function buildChatContext({ question, vendors, menus, reviews, splits, lo
   const now = Date.now();
   const openSplits = splits
     .filter(s => !s.is_closed && (!s.split_time || new Date(s.split_time).getTime() > now))
+    .filter(s => (s.participants_count ?? (s.participants?.length || 0)) < s.people_needed) // full ones stay open for their members
     .slice(0, MAX_SPLITS);
   if (openSplits.length) {
     lines.push('Open splits:');

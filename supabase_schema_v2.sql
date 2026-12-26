@@ -199,17 +199,7 @@ CREATE TRIGGER trg_protect_user_sensitive_columns
 -- ============================================================
 DROP VIEW IF EXISTS public.public_profiles;
 
-CREATE VIEW public.public_profiles AS
-SELECT
-  id,
-  name,
-  semester,
-  role,
-  pfp_url,
-  loyalty_points
-FROM public.users;
-
-GRANT SELECT ON public.public_profiles TO authenticated;
+-- Removed in migration 009: this view skipped row-level security, so signed-out visitors could read it.
 
 -- ============================================================
 -- ROW LEVEL SECURITY POLICIES
